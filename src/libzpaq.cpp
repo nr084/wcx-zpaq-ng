@@ -1,4 +1,4 @@
-/* libzpaq.cpp - LIBZPAQ Version 7.06f implementation - Mar. 7, 2016.
+/* libzpaq.cpp - LIBZPAQ Version 7.15 implementation - Aug. 17, 2016.
 
   libdivsufsort.c for divsufsort 2.00, included within, is
   (C) 2003-2008 Yuta Mori, all rights reserved.
@@ -34,12 +34,7 @@ See libzpaq.h for additional documentation.
 #endif
 #else
 #include <windows.h>
-#endif
-
-#ifdef _MSC_VER
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include <wincrypt.h>
 #endif
 
 namespace libzpaq {
@@ -3183,7 +3178,7 @@ static bool iserr(int op) {
 
 // Return length of ZPAQL instruction at hcomp[0]. Assume 0 padding at end.
 // A run of identical ++ or -- is counted as 1 instruction.
-int oplen(const U8* hcomp) {
+static int oplen(const U8* hcomp) {
   if (*hcomp==255) return 3;
   if (*hcomp%8==7) return 2;
   if (*hcomp<51 && (*hcomp%8-1)/2==0) {  // ++ or -- opcode
@@ -3663,7 +3658,7 @@ int ZPAQL::assemble() {
               else put3a(0x031485, &h[0]);           // add edx, [h+eax*4]
             }
             else if (sss<7) put2(0x01c2+8*regcode[sss]);// add edx, sss
-            else if (arg>128) put2a(0x81c2, arg);    // add edx, n
+            else if (arg>=128) put2a(0x81c2, arg);   // add edx, n
             else put3(0x83c200+arg);                 // add edx, byte n
             break;
           case 17:  // a-=
@@ -5472,8 +5467,20 @@ ss_swapmerge(const unsigned char *T, const int *PA,
 /*---------------------------------------------------------------------------*/
 
 /* Substring sort */
-static
-void
+class SortCheckpoint {
+public:
+  void (*check)(void*);
+  void* context;
+  static thread_local SortCheckpoint* current;
+  SortCheckpoint(void (*fn)(void*), void* arg): check(fn), context(arg), previous(current) { current = this; }
+  ~SortCheckpoint() { current = previous; }
+  static void poll() { if (current && current->check) current->check(current->context); }
+private:
+  SortCheckpoint* previous;
+};
+thread_local SortCheckpoint* SortCheckpoint::current = nullptr;
+
+static void
 sssort(const unsigned char *T, const int *PA,
        int *first, int *last,
        int *buf, int bufsize,
@@ -5499,6 +5506,7 @@ sssort(const unsigned char *T, const int *PA,
     middle = last, limit = 0;
   }
   for(a = first, i = 0; SS_BLOCKSIZE < (middle - a); a += SS_BLOCKSIZE, ++i) {
+    SortCheckpoint::poll();
 #if SS_INSERTIONSORT_THRESHOLD < SS_BLOCKSIZE
     ss_mintrosort(T, PA, a, a + SS_BLOCKSIZE, depth);
 #elif 1 < SS_BLOCKSIZE
@@ -6049,6 +6057,7 @@ trsort(int *ISA, int *SA, int n, int depth) {
   trbudget_init(&budget, tr_ilg(n) * 2 / 3, n);
 /*  trbudget_init(&budget, tr_ilg(n) * 3 / 4, n); */
   for(ISAd = ISA + depth; -n < *SA; ISAd += ISAd - ISA) {
+    SortCheckpoint::poll();
     first = SA;
     skip = 0;
     unsorted = 0;
@@ -6103,13 +6112,14 @@ sort_typeBstar(const unsigned char *T, int *SA,
      type B* suffixes into the array SA. */
   for(i = n - 1, m = n, c0 = T[n - 1]; 0 <= i;) {
     /* type A suffix. */
-    do { ++BUCKET_A(c1 = c0); } while((0 <= --i) && ((c0 = T[i]) >= c1));
+    do { if ((i & 65535) == 0) SortCheckpoint::poll(); ++BUCKET_A(c1 = c0); } while((0 <= --i) && ((c0 = T[i]) >= c1));
     if(0 <= i) {
       /* type B* suffix. */
       ++BUCKET_BSTAR(c0, c1);
       SA[--m] = i;
       /* type B suffix. */
       for(--i, c1 = c0; (0 <= i) && ((c0 = T[i]) <= c1); --i, c1 = c0) {
+        if ((i & 65535) == 0) SortCheckpoint::poll();
         ++BUCKET_B(c0, c1);
       }
     }
@@ -6252,6 +6262,7 @@ construct_SA(const unsigned char *T, int *SA,
           j = SA + BUCKET_A(c1 + 1) - 1, k = NULL, c2 = -1;
           i <= j;
           --j) {
+        if (((j-SA) & 65535) == 0) SortCheckpoint::poll();
         if(0 < (s = *j)) {
           assert(T[s] == c1);
           assert(((s + 1) < n) && (T[s] <= T[s + 1]));
@@ -6279,6 +6290,7 @@ construct_SA(const unsigned char *T, int *SA,
   *k++ = (T[n - 2] < c2) ? ~(n - 1) : (n - 1);
   /* Scan the suffix array from left to right. */
   for(i = SA, j = SA + n; i < j; ++i) {
+    if (((i-SA) & 65535) == 0) SortCheckpoint::poll();
     if(0 < (s = *i)) {
       assert(T[s - 1] >= T[s]);
       c0 = T[--s];
@@ -6316,6 +6328,7 @@ construct_BWT(const unsigned char *T, int *SA,
           j = SA + BUCKET_A(c1 + 1) - 1, k = NULL, c2 = -1;
           i <= j;
           --j) {
+        if (((j-SA) & 65535) == 0) SortCheckpoint::poll();
         if(0 < (s = *j)) {
           assert(T[s] == c1);
           assert(((s + 1) < n) && (T[s] <= T[s + 1]));
@@ -6374,9 +6387,7 @@ construct_BWT(const unsigned char *T, int *SA,
 
 int
 divsufsort(const unsigned char *T, int *SA, int n) {
-  int *bucket_A, *bucket_B;
   int m;
-  int err = 0;
 
   /* Check arguments. */
   if((T == NULL) || (SA == NULL) || (n < 0)) { return -1; }
@@ -6384,21 +6395,10 @@ divsufsort(const unsigned char *T, int *SA, int n) {
   else if(n == 1) { SA[0] = 0; return 0; }
   else if(n == 2) { m = (T[0] < T[1]); SA[m ^ 1] = 0, SA[m] = 1; return 0; }
 
-  bucket_A = (int *)malloc(BUCKET_A_SIZE * sizeof(int));
-  bucket_B = (int *)malloc(BUCKET_B_SIZE * sizeof(int));
-
-  /* Suffixsort. */
-  if((bucket_A != NULL) && (bucket_B != NULL)) {
-    m = sort_typeBstar(T, SA, bucket_A, bucket_B, n);
-    construct_SA(T, SA, bucket_A, bucket_B, n, m);
-  } else {
-    err = -2;
-  }
-
-  free(bucket_B);
-  free(bucket_A);
-
-  return err;
+  std::vector<int> bucket_A(BUCKET_A_SIZE), bucket_B(BUCKET_B_SIZE);
+  m = sort_typeBstar(T, SA, bucket_A.data(), bucket_B.data(), n);
+  construct_SA(T, SA, bucket_A.data(), bucket_B.data(), n, m);
+  return 0;
 }
 
 int
@@ -7669,6 +7669,7 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
       const unsigned char* p=in->data();
       if (level>0) {
         for (unsigned i=0; i<n; ++i) {
+          if (checkpoint && (i & 65535) == 0) checkpoint(context);
           const int k=i-pt[p[i]];
           if (k>0 && k<NR) ++r[k];
           pt[p[i]]=i;
@@ -7721,6 +7722,7 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
     do { checkpoint(context); } while (co.compress(16384));
   };
   if (args[1]>=1 && args[1]<=7 && args[1]!=4) {  // LZ77 or BWT
+    SortCheckpoint sortCheckpoint(checkpoint, context);
     LZBuffer lz(*in, args);
     co.setInput(&lz);
     encode();
@@ -7743,5 +7745,7 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
 #endif
   co.endBlock();
 }
+
+#include "franz_block.inc"
 
 }  // end namespace libzpaq

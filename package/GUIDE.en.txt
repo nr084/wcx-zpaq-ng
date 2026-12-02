@@ -1,4 +1,4 @@
-ZPAQ-ng 2.00 for Total Commander
+ZPAQ-ng 2.10 for Total Commander
 User guide | 2 December 2026
 
 Install and create your first archive
@@ -95,3 +95,6 @@ version, UTC build date, architecture and a GitHub homepage button. Russian
 and English user guides include the release history.
 
 (c) 2026-12-02 nr084. See LICENSE and NOTICE.txt for distribution terms.
+
+2.10 - updated the classic engine to ZPAQ 7.15.
+When packing, select ZPAQ 7.15 (default) or zpaqfranz 66.1. Only zpaqfranz offers method 6 (m4.5) with additional contexts. Levels 0-5 are available with both encoders. Both modes use the same ZPAQ decoder and support appending to archives.

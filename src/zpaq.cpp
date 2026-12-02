@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.00 - 2026-12-02
+ZPAQ-ng 2.10 - 2026-12-02
 
 */
 
@@ -16,7 +16,8 @@ ZPAQ-ng 2.00 - 2026-12-02
 
 // zpaq.cpp - Journaling incremental deduplicating archiver
 
-#define ZPAQ_VERSION "7.07"
+#include "versions.h"
+#include <memory>
 /*
   This software is provided as-is, with no warranty.
   I, Matt Mahoney, release this software into
@@ -399,6 +400,7 @@ bool BLOCK_SIZE_OVR = false;
 bool FULL_STATE_EXTRACT = false;
 bool ALWAYS_FULL_PATHS = false;
 int U_THREADS = 1;
+int U_FRANZ = 0;
 int U_CLEVEL = 1;
 int U_BLOCKSIZE = BLOCK_SIZE_DEFAULT; // default value or >= 0 means 2^blocksize MiB
 size_t MPART_DIGITS = 0;
@@ -416,7 +418,7 @@ std::wstring ini_path;
 enum cancel_state {c_state_not, c_state_file_pre, c_state_file_end};
 
 // rough mem requirements for all five compression levels
-const int clevel_mem[COMPRESSION_LEVELS] = { 64, 128, 450, 450, 550, 850 };
+const int clevel_mem[] = { 64, 128, 450, 450, 550, 850, 554 };
 
 const short LANG_ID_MARK = -1;
 
@@ -498,14 +500,14 @@ const wchar_t PREFERREDKEYNAME_ENCODING_PROTECTION[] = L"SetEncoding";
 /////////////////////////////// Misc //////////////////////////////////
 ///////////////////////////////////////////////////////////////////////
 
-void write_ini_ascii(const wchar_t* key, const char* text) {
+bool write_ini_ascii(const wchar_t* key, const char* text) {
 	std::wstring value(text, text + strlen(text));
-	if (!ini_path.empty()) WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
+	return !ini_path.empty() && WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
 }
 
 // Shared TC profiles may be ANSI. An ASCII representation keeps non-ASCII
 // values portable without rewriting unrelated sections in a different encoding.
-void write_ini_text(const wchar_t* key, const std::wstring& text) {
+bool write_ini_text(const wchar_t* key, const std::wstring& text) {
 	static const wchar_t digits[] = L"0123456789ABCDEF";
 	std::wstring value = text;
 	if (text.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _$-%.") != std::wstring::npos ||
@@ -515,7 +517,7 @@ void write_ini_text(const wchar_t* key, const std::wstring& text) {
 			for (int shift = 12; shift >= 0; shift -= 4)
 				value += digits[(c >> shift) & 15];
 	}
-	if (!ini_path.empty()) WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
+	return !ini_path.empty() && WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
 }
 
 std::wstring read_ini_text(const wchar_t* key, const CSimpleIniA& legacy) {
@@ -2401,7 +2403,8 @@ typedef struct _WRAPPERdata {
     bool source_read_error = false;
     bool finalizing = false;
 	const int thread_count = U_THREADS;
-	const int compression_level = U_CLEVEL;
+	const bool franz_encoder = U_FRANZ != 0;
+    const int compression_level = U_CLEVEL;
 	const int block_size = U_BLOCKSIZE;
 	const bool force_compare = FORCE_ADD_IDENT;
 	const bool keep_unselected = KEEP_DELETED;
@@ -3511,7 +3514,8 @@ ThreadReturn WINAPI compressThread(void* arg) {
             };
             try {
                 if (job.operation->PACK_DISCARD) checkpoint(job.operation);
-                libzpaq::compressBlock(&cj.in, &cj.out, cj.method.c_str(), cj.filename.c_str(),
+                auto encodeBlock = job.operation->franz_encoder ? libzpaq::compressFranzBlock : libzpaq::compressBlock;
+                encodeBlock(&cj.in, &cj.out, cj.method.c_str(), cj.filename.c_str(),
                     cj.comment.empty() ? nullptr : cj.comment.c_str(), true,
                     job.operation->PACK_DISCARD ? +checkpoint : nullptr, job.operation);
             } catch (const DiscardBlock&) {
@@ -4212,7 +4216,6 @@ int Jidac::add() {
 								canceled = c_state_file_pre;
 							}
 						}
-						
 					}
 					if (wp.a)
 						job.write(sb, fn.c_str(), m.c_str());
@@ -6201,6 +6204,8 @@ void on_ttnotify(LPARAM lParam) {
 INT_PTR CALLBACK AboutDialogProc(HWND window, UINT message, WPARAM command, LPARAM) {
     if (message == WM_INITDIALOG) {
         LOGFONTW font = {};
+        SetDlgItemTextW(window, IDC_CLASSIC_VERSION, L"ZPAQ " VERSION_WIDE(CLASSIC_VERSION));
+        SetDlgItemTextW(window, IDC_FRANZ_VERSION, L"zpaqfranz " VERSION_WIDE(FRANZ_VERSION));
         HFONT base = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
         if (GetObjectW(base, sizeof(font), &font)) {
             font.lfWeight = FW_SEMIBOLD;
@@ -6267,8 +6272,9 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			return FALSE; // no mess with other controls
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
+            if ((*languagemap)[LANG_ID_MARK].first == L"Russian") SetDlgItemTextW(hDlg, IDC_ENGINE_LABEL, L"\u041a\u043e\u0434\u0438\u0440\u043e\u0432\u0449\u0438\u043a");
 			// Dialog title
-			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00  \u00A9 nr084").c_str());
+			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng " VERSION_WIDE(WCX_VERSION) L"  \u00A9 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 			std::wstringstream wss;
 			int ncpu = numberOfProcessors();
@@ -6302,14 +6308,18 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			
 			//size_t max_len = 0;
 			std::wstring ws;
-			for(int i = 0; i < COMPRESSION_LEVELS; i++) {
+			SendDlgItemMessage(hDlg, COMBO_engine, CB_ADDSTRING, 0, (LPARAM)L"ZPAQ " VERSION_WIDE(CLASSIC_VERSION));
+            SendDlgItemMessage(hDlg, COMBO_engine, CB_ADDSTRING, 0, (LPARAM)L"zpaqfranz " VERSION_WIDE(FRANZ_VERSION));
+            SendDlgItemMessage(hDlg, COMBO_engine, CB_SETCURSEL, U_FRANZ, 0);
+            for(int i = 0; i < COMPRESSION_LEVELS; i++) {
 				wss.str(std::wstring());
 				wss << i << L" " << (!i ? (*languagemap)[330].first : (i > 2 ? (i > 4 ? (*languagemap)[332].first : (*languagemap)[331].first) : L""));
 				ws = wss.str();
 				SendDlgItemMessage(hDlg, COMBO_clevel, CB_ADDSTRING, 0, (LPARAM)ws.c_str());
 				//max_len = (ws.length() > max_len) ? ws.length() : max_len;
 			}
-			SendDlgItemMessage(hDlg, COMBO_clevel, CB_SETCURSEL, (WPARAM)U_CLEVEL, 0);
+			if (U_FRANZ) SendDlgItemMessage(hDlg, COMBO_clevel, CB_ADDSTRING, 0, (LPARAM)L"6  zpaqfranz (m4.5)");
+            SendDlgItemMessage(hDlg, COMBO_clevel, CB_SETCURSEL, (WPARAM)U_CLEVEL, 0);
 			SendDlgItemMessage(hDlg, COMBO_clevel, CB_SETDROPPEDWIDTH, (WPARAM)combo_width, 0);
 			
 			
@@ -6445,7 +6455,20 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
                 DialogBoxW(g_hInstance, MAKEINTRESOURCEW(IDD_ABOUT), hDlg, AboutDialogProc);
                 return TRUE;
             }
-			// do a memcheck whenever the comp.level, block size or thread number changed
+			if (LOWORD(wParam) == COMBO_engine && HIWORD(wParam) == CBN_SELCHANGE) {
+                bool franz = SendDlgItemMessage(hDlg, COMBO_engine, CB_GETCURSEL, 0, 0) == 1;
+                int count = SendDlgItemMessage(hDlg, COMBO_clevel, CB_GETCOUNT, 0, 0);
+                if (franz && count == 6)
+                    SendDlgItemMessage(hDlg, COMBO_clevel, CB_ADDSTRING, 0, (LPARAM)L"6  zpaqfranz (m4.5)");
+                if (!franz && count == 7) {
+                    if (SendDlgItemMessage(hDlg, COMBO_clevel, CB_GETCURSEL, 0, 0) == 6)
+                        SendDlgItemMessage(hDlg, COMBO_clevel, CB_SETCURSEL, 4, 0);
+                    SendDlgItemMessage(hDlg, COMBO_clevel, CB_DELETESTRING, 6, 0);
+                }
+                memcheck(hDlg, mem_status1, mem_status2);
+                return TRUE;
+            }
+            // do a memcheck whenever the comp.level, block size or thread number changed
 			if((LOWORD(wParam) == COMBO_clevel && HIWORD(wParam) == CBN_SELCHANGE)
 					|| (LOWORD(wParam) == COMBO_threads && HIWORD(wParam) == CBN_SELCHANGE)
 					|| (LOWORD(wParam) == COMBO_block && HIWORD(wParam) == CBN_SELCHANGE))
@@ -6502,15 +6525,28 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					break;
 				}
 				case IDOK: {
+                    struct SaveFailed {};
+                    auto saveAscii = [](const wchar_t* key, const char* text) {
+                        if (!write_ini_ascii(key, text)) throw SaveFailed();
+                    };
+                    auto saveText = [](const wchar_t* key, const std::wstring& text) {
+                        if (!write_ini_text(key, text)) throw SaveFailed();
+                    };
+                    try {
 					bool memory_warning_tmp = SendDlgItemMessage(hDlg, CHECK_warnmemory, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(memory_warning_tmp && !mem_msg(hDlg, mem_status1, mem_status2))
 						return FALSE;
 					
 					std::stringstream ss;
 					int i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_clevel, CB_GETCURSEL , 0, 0));
-					if(i != U_CLEVEL) {
+					const bool franz = SendDlgItemMessage(hDlg, COMBO_engine, CB_GETCURSEL, 0, 0) == 1;
+                    if (franz != U_FRANZ) {
+                        saveAscii(L"FranzEncoder", franz ? "1" : "0");
+                        U_FRANZ = franz;
+                    }
+                    if(i != U_CLEVEL) {
 						ss << i;
-						write_ini_ascii(PREFERREDKEYNAME_CLEVEL, ss.str().c_str());
+						saveAscii(PREFERREDKEYNAME_CLEVEL, ss.str().c_str());
 						U_CLEVEL = i;
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_block, CB_GETCURSEL , 0, 0));
@@ -6519,14 +6555,14 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					if(i != U_BLOCKSIZE) {
 						ss.str(string());
 						ss << (/*(BLOCK_SIZE_OVR && (i > BLOCK_SIZE_MAX)) ? BLOCK_SIZE_MAX :*/ i);
-						write_ini_ascii(PREFERREDKEYNAME_BLOCKSIZE, ss.str().c_str());
+						saveAscii(PREFERREDKEYNAME_BLOCKSIZE, ss.str().c_str());
 						U_BLOCKSIZE = i;
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_threads, CB_GETCURSEL , 0, 0));
 					if(++i != U_THREADS) {
 						ss.str(string());
 						ss << i;
-						write_ini_ascii(PREFERREDKEYNAME_THREADS, ss.str().c_str());
+						saveAscii(PREFERREDKEYNAME_THREADS, ss.str().c_str());
 						U_THREADS = i;
 					}
 					size_t j = static_cast<size_t>(SendDlgItemMessage(hDlg, COMBO_mp, CB_GETCURSEL , 0, 0));
@@ -6535,120 +6571,120 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					if(j != MPART_DIGITS) {
 						ss.str(string());
 						ss << j;
-						write_ini_ascii(PREFERREDKEYNAME_MPART_DIGITS, ss.str().c_str());
+						saveAscii(PREFERREDKEYNAME_MPART_DIGITS, ss.str().c_str());
 						MPART_DIGITS = j;
 					}
 					bool b = SendDlgItemMessage(hDlg, CHECK_allversions, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS) {
-						write_ini_ascii(PREFERREDKEYNAME_ALLVERSIONS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_ALLVERSIONS, (b ? "1" : "0"));
 						ALL_VERSIONS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_versionsasdate, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_DATES) {
-						write_ini_ascii(PREFERREDKEYNAME_ALLVERSIONSDATES, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_ALLVERSIONSDATES, (b ? "1" : "0"));
 						ALL_VERSIONS_DATES = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_defaultviewdir, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_CDIR) {
-						write_ini_ascii(PREFERREDKEYNAME_DEFAULTVIEW, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_DEFAULTVIEW, (b ? "1" : "0"));
 						ALL_VERSIONS_CDIR = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_defaultviewdeleted, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_CDIR_DELETED) {
-						write_ini_ascii(PREFERREDKEYNAME_DEFAULTVIEW_DELETED, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_DEFAULTVIEW_DELETED, (b ? "1" : "0"));
 						ALL_VERSIONS_CDIR_DELETED = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_skipempty, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != MASK_EMPTY) {
-						write_ini_ascii(PREFERREDKEYNAME_MASKEMPTY, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_MASKEMPTY, (b ? "1" : "0"));
 						MASK_EMPTY = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_forceadd, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != FORCE_ADD_IDENT) {
-						write_ini_ascii(PREFERREDKEYNAME_FORCEADDIDENTICAL, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_FORCEADDIDENTICAL, (b ? "1" : "0"));
 						FORCE_ADD_IDENT = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storeletters, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != STORE_LETTERS) {
-						write_ini_ascii(PREFERREDKEYNAME_STORELETTERS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_STORELETTERS, (b ? "1" : "0"));
 						STORE_LETTERS = b;
 					}
 					//b = SendDlgItemMessage(hDlg, CHECK_warnmemory, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					b = memory_warning_tmp;
 					if(b != MEMORY_WARNING) {
-						write_ini_ascii(PREFERREDKEYNAME_MEMORYWARNING, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_MEMORYWARNING, (b ? "1" : "0"));
 						MEMORY_WARNING = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_warnbgops, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != BACKGROUND_WARNING) {
-						write_ini_ascii(PREFERREDKEYNAME_BACKGROUNDWARNING, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_BACKGROUNDWARNING, (b ? "1" : "0"));
 						BACKGROUND_WARNING = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_skipletters, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != MASK_LETTERS) {
-						write_ini_ascii(PREFERREDKEYNAME_MASKLETTERS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_MASKLETTERS, (b ? "1" : "0"));
 						MASK_LETTERS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_textsearch, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != TEXT_SEARCH) {
-						write_ini_ascii(PREFERREDKEYNAME_TEXT_SEARCH, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_TEXT_SEARCH, (b ? "1" : "0"));
 						TEXT_SEARCH = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_dirdates, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != SET_DIR_DATES) {
-						write_ini_ascii(PREFERREDKEYNAME_SETDIRDATES, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_SETDIRDATES, (b ? "1" : "0"));
 						SET_DIR_DATES = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storeads, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != SAVE_ADS) {
-						write_ini_ascii(PREFERREDKEYNAME_SAVEADS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_SAVEADS, (b ? "1" : "0"));
 						SAVE_ADS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_extractads, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != RESTORE_ADS) {
-						write_ini_ascii(PREFERREDKEYNAME_RESTOREADS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_RESTOREADS, (b ? "1" : "0"));
 						RESTORE_ADS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_fullstateextract, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != FULL_STATE_EXTRACT) {
-						write_ini_ascii(PREFERREDKEYNAME_FULL_STATE_EXTRACT, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_FULL_STATE_EXTRACT, (b ? "1" : "0"));
 						FULL_STATE_EXTRACT = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_keepdeleted, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != KEEP_DELETED) {
-						write_ini_ascii(PREFERREDKEYNAME_KEEP_DELETED, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_KEEP_DELETED, (b ? "1" : "0"));
 						KEEP_DELETED = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storefullpath, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALWAYS_FULL_PATHS) {
-						write_ini_ascii(PREFERREDKEYNAME_ALWAYS_FULL_PATHS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_ALWAYS_FULL_PATHS, (b ? "1" : "0"));
 						ALWAYS_FULL_PATHS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_rollbacksupport, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != USE_ROLLBACK) {
-						write_ini_ascii(PREFERREDKEYNAME_USE_ROLLBACK, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_USE_ROLLBACK, (b ? "1" : "0"));
 						USE_ROLLBACK = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_packdiscard, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != PACK_DISCARD) {
-						write_ini_ascii(PREFERREDKEYNAME_PACK_DISCARD, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_PACK_DISCARD, (b ? "1" : "0"));
 						PACK_DISCARD = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_blockstats, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != COMP_BLOCK_STATS) {
-						write_ini_ascii(PREFERREDKEYNAME_COMP_BLOCK_STATS, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_COMP_BLOCK_STATS, (b ? "1" : "0"));
 						COMP_BLOCK_STATS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_customuntil, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if((b && !CUSTOM_UNTIL_LISTING) || (!b && CUSTOM_UNTIL_LISTING)) {
-						write_ini_ascii(PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING, (b ? "1" : "0"));
 						CUSTOM_UNTIL_LISTING = b ? 1 : 0;
 						// no need to clear cache for -until listing
 						// -> last entry may still be valid when option re-enabled
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_rememberpw, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if((b && !REMEMBER_PW) || (!b && REMEMBER_PW)) {
-						write_ini_ascii(PREFERREDKEYNAME_REMEMBER_PW, (b ? "1" : "0"));
+						saveAscii(PREFERREDKEYNAME_REMEMBER_PW, (b ? "1" : "0"));
 						REMEMBER_PW = b ? 1 : 0;
 						// clear cache in any case
 						string stmp;
@@ -6656,59 +6692,60 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_lang, CB_GETCURSEL , 0, 0));
 					if((*languages)[i][LANG_ID_MARK].first != (*languagemap)[LANG_ID_MARK].first) {
-						write_ini_text(PREFERREDKEYNAME_LANGUAGE, (*languages)[i][LANG_ID_MARK].first == DEFAULT_LANGUAGEW ? L"" : (*languages)[i][LANG_ID_MARK].first);
+						saveText(PREFERREDKEYNAME_LANGUAGE, (*languages)[i][LANG_ID_MARK].first == DEFAULT_LANGUAGEW ? L"" : (*languages)[i][LANG_ID_MARK].first);
 						*languagemap = (*languages)[i];
 					}
 					HWND hItem = GetDlgItem(hDlg, IDC_EDIT1);
 					LRESULT length = SendMessage(hItem, WM_GETTEXTLENGTH, 0, 0);
-					wchar_t* buffer = new (std::nothrow) wchar_t[length+1];
+					std::unique_ptr<wchar_t[]> buffer(new (std::nothrow) wchar_t[length+1]);
 					if(buffer) {
 						buffer[length] = 0;
-						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer);
-						std::wstring ws(buffer);
+						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer.get());
+						std::wstring ws(buffer.get());
 						if(!ws.length())
 							ws = CUSTOMV_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_VNAME)) {
-							write_ini_text(PREFERREDKEYNAME_DATESTRING, ws == CUSTOMV_DEFAULT ? L"" : ws);
+							saveText(PREFERREDKEYNAME_DATESTRING, ws == CUSTOMV_DEFAULT ? L"" : ws);
 							*CUSTOM_VNAME = ws;
 						}
-						delete[] buffer;
 					}
 					
 					hItem = GetDlgItem(hDlg, IDC_EDIT2);
 					length = SendMessage(hItem, WM_GETTEXTLENGTH, 0, 0);
-					buffer = new (std::nothrow) wchar_t[length+1];
+					buffer.reset(new (std::nothrow) wchar_t[length+1]);
 					if(buffer) {
 						buffer[length] = 0;
-						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer);
-						std::wstring ws(buffer);
+						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer.get());
+						std::wstring ws(buffer.get());
 						if(!ws.length())
 							ws = CUSTOMC_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_CNAME)) {
-							write_ini_text(PREFERREDKEYNAME_DEFAULTVIEWSTRING, ws == CUSTOMC_DEFAULT ? L"" : ws);
+							saveText(PREFERREDKEYNAME_DEFAULTVIEWSTRING, ws == CUSTOMC_DEFAULT ? L"" : ws);
 							*CUSTOM_CNAME = ws;
 						}
-						delete[] buffer;
 					}
 					hItem = GetDlgItem(hDlg, IDC_EDIT3);
 					length = SendMessage(hItem, WM_GETTEXTLENGTH, 0, 0);
-					buffer = new (std::nothrow) wchar_t[length+1];
+					buffer.reset(new (std::nothrow) wchar_t[length+1]);
 					if(buffer) {
 						buffer[length] = 0;
-						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer);
-						std::wstring ws(buffer);
+						SendMessage(hItem, WM_GETTEXT, length+1, (LPARAM)buffer.get());
+						std::wstring ws(buffer.get());
 						if(!ws.length())
 							ws = CUSTOMU_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_UNAME)) {
-							write_ini_text(PREFERREDKEYNAME_UNTILSTRING, ws == CUSTOMU_DEFAULT ? L"" : ws);
+							saveText(PREFERREDKEYNAME_UNTILSTRING, ws == CUSTOMU_DEFAULT ? L"" : ws);
 							*CUSTOM_UNAME = ws;
 						}
-						delete[] buffer;
 					}
-				}
+				} catch (const SaveFailed&) {
+                        MessageBoxW(hDlg, ini_path.c_str(), L"ZPAQ-ng: cannot save profile", MB_ICONERROR);
+                        return TRUE;
+                    }
+                }
 				case IDCANCEL:
 					DeleteObject(hBrush);
 					if(hook_OK) {
@@ -7032,7 +7069,11 @@ wcx_export void __stdcall ConfigurePacker(HWND Parent, HINSTANCE DllInstance) {
     g_hinst = DllInstance;
 	INT_PTR nResult;
 	WORD id = IDD_OPTIONSDLG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
-	nResult = DialogBox(DllInstance, MAKEINTRESOURCE(id), Parent, (DLGPROC)OptionsDialogProc);
+	using SetThreadDpi = HANDLE (WINAPI*)(HANDLE);
+    auto setDpi = reinterpret_cast<SetThreadDpi>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"));
+    HANDLE previousDpi = setDpi ? setDpi(reinterpret_cast<HANDLE>(-4)) : nullptr;
+    nResult = DialogBox(DllInstance, MAKEINTRESOURCE(id), Parent, (DLGPROC)OptionsDialogProc);
+    if (previousDpi) setDpi(previousDpi);
 	// we'll probably never fail except when there is no Unicode suport for the box -> Win 9x
 	if(nResult <= 0)
 		MessageBox(NULL, L"No support for Windows 9x or non-Unicode!", L"ZPAQ", MB_OK|MB_ICONWARNING);
@@ -7626,7 +7667,8 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	
 	
 	std::stringstream ss_level;
-	ss_level << wrapper->wrapperdata->compression_level;
+	const auto& operation = *wrapper->wrapperdata;
+    ss_level << (operation.compression_level);
 	if(wrapper->wrapperdata->block_size != BLOCK_SIZE_DEFAULT)
 		ss_level << wrapper->wrapperdata->block_size;
 	
@@ -8131,7 +8173,8 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 	load_ini_key_int(PREFERREDKEYNAME_COLOR1, reinterpret_cast<int*>(&COLOR1), 0, 0xFFFFFF, static_cast<int>(COLOR1));
 	load_ini_key_int(PREFERREDKEYNAME_COLOR2, reinterpret_cast<int*>(&COLOR2), 0, 0xFFFFFF, static_cast<int>(COLOR2));
 	load_ini_key_int(PREFERREDKEYNAME_THREADS, &U_THREADS, 1, numberOfProcessors(), U_THREADS);
-	load_ini_key_int(PREFERREDKEYNAME_CLEVEL, &U_CLEVEL, 0, COMPRESSION_LEVELS - 1, U_CLEVEL);
+	load_ini_key_int(L"FranzEncoder", &U_FRANZ, 0, 1, 0);
+    load_ini_key_int(PREFERREDKEYNAME_CLEVEL, &U_CLEVEL, 0, U_FRANZ ? 6 : 5, 1);
 	// **********
 	const int DEFAULT_INI_INT = 0x0FFFFFFF;
 	UINT option_int = GetPrivateProfileIntW(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, DEFAULT_INI_INT, ini_path.c_str());

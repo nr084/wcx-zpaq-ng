@@ -1,5 +1,7 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,6)][int]$Level=1, [switch]$Franz, [switch]$EngineSwitch, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
+if ($Level -eq 6 -and !$Franz) {throw "Method 6 requires zpaqfranz"}
+$referenceLevel = [Math]::Min(5,$Level)
 $Plugin = (Resolve-Path $Plugin).Path
 $Cli = (Resolve-Path $Cli).Path
 if ($SaveArchive) { $SaveArchive = [IO.Path]::GetFullPath($SaveArchive) }
@@ -96,7 +98,7 @@ function Extract-Wcx($archive, $output, $callback = [Wcx]::progress) {
 Push-Location $work
 try {
     $ini = Join-Path $work 'test.ini'
-    $settings = @('[ZPAQ]', "CompressionLevel=$Level", "Threads=$Workers", 'MemoryWarning=0')
+    $settings = @('[ZPAQ]', "CompressionLevel=$Level", "FranzEncoder=$([int]$Franz.IsPresent)", "Threads=$Workers", 'MemoryWarning=0')
     if ($TestPlatform -or $BatchProgress -or $LargeFile) { $settings += 'SupportTextSearch=0' }
     if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
     if ($Extended) { $settings += 'StoreAds=1','ExtractAds=1','MultiPartDigits=2','BackgroundOpWarning=0' }
@@ -139,6 +141,45 @@ try {
         $encoded = 'zpaq-u16:' + (($updated.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '')
         if (!$saved.Contains($encoded) -or !$saved.Contains('Untouched=84')) {throw 'INI write or unrelated setting mismatch'}
         Write-Output "PASS $ProfileFormat profile, 32 dialog layouts and keyboard navigation"
+        return
+    }
+    if ($EngineSwitch) {
+        $archive = Join-Path $work 'switch.zpaq'
+        $name = 'records.bin'
+        $path = Join-Path $work $name
+        $expected = @()
+        $components = @()
+        $iniFile = Get-Item $ini
+        try {
+            $iniFile.IsReadOnly = $true
+            [Wcx]::ChooseEncoder($module,1,6,$true)
+        } finally { $iniFile.IsReadOnly = $false }
+        foreach ($revision in 1..3) {
+            $engine = [int]($revision -eq 2)
+            $method = if ($engine) {6} else {4}
+            [Wcx]::ChooseEncoder($module,$engine,$method,$false)
+            $rng = New-Object Random (100+$revision)
+            $bytes = New-Object byte[] 1048576
+            $rng.NextBytes($bytes)
+            for ($n=0; $n -lt $bytes.Length; $n+=16) { [Array]::Clear($bytes,$n,8) }
+            [IO.File]::WriteAllBytes($path,$bytes)
+            [IO.File]::SetLastWriteTimeUtc($path,[DateTime]::UtcNow.AddMinutes($revision))
+            $expected += (Get-FileHash $path).Hash
+            $before = if (Test-Path $archive) {(Get-Item $archive).Length} else {0}
+            if ([Wcx]::PackFilesW($archive,$null,$work.FullName,($name+[char]0+[char]0),2)) {throw "Pack revision $revision"}
+            $data = [IO.File]::ReadAllBytes($archive)
+            $raw = [Text.Encoding]::GetEncoding(28591).GetString($data)
+            $segment = [regex]::Match($raw.Substring($before),'jDC[0-9]{14}d[0-9]{10}')
+            if (!$segment.Success) {throw 'Missing data segment'}
+            $magic = $raw.LastIndexOf('zPQ',$before+$segment.Index,[StringComparison]::Ordinal)
+            $components += $data[$magic+11]
+        }
+        if ($components[0] -ne $components[2] -or $components[1] -ne $components[0]+3) {throw "Unexpected model component counts $components"}
+        foreach ($revision in 1..3) {
+            & $Cli x $archive -until $revision -to "snapshot-$revision" -threads 1
+            if ($LASTEXITCODE -or (Get-FileHash "snapshot-$revision/$name").Hash -ne $expected[$revision-1]) {throw "Snapshot mismatch $revision"}
+        }
+        Write-Output "PASS native encoder switch, read-only INI, model counts $components, three CLI snapshot hashes"
         return
     }
     $null = New-Item -ItemType Directory via-cli,via-wcx
@@ -275,7 +316,7 @@ try {
     if ($SaveArchive) { Copy-Item -LiteralPath $packed -Destination $SaveArchive }
     & $Cli x $packed -to via-cli -threads 1
     if ($LASTEXITCODE) { throw 'CLI extraction failed' }
-    & $Cli a cli.zpaq @names -method $Level -threads 1
+    & $Cli a cli.zpaq @names -method $referenceLevel -threads 1
     if ($LASTEXITCODE) { throw 'CLI packing failed' }
     $clock.Restart()
     Extract-Wcx (Join-Path $work 'cli.zpaq') (Join-Path $work 'via-wcx')
@@ -315,7 +356,7 @@ try {
     $added = 'копия с пробелами.bin'
     Copy-Item $names[2] $added
     # Append to the WCX-created archive with the original CLI and extract with WCX.
-    & $Cli a $packed $added -method $Level -threads 1
+    & $Cli a $packed $added -method $referenceLevel -threads 1
     if ($LASTEXITCODE) { throw 'CLI append failed' }
     $originalNames = $names
     $names += $added

@@ -2,11 +2,11 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. The classic engine in **2.10** is based on libzpaq **7.15**. The previous **2.00** release inherited libzpaq 7.06f from WCX ZPAQ 1.5.5. Compatibility with the existing ZPAQ archive format is a project requirement.
 
 ## Download and install
 
-1. Download [ZPAQ-ng-2.00.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00/ZPAQ-ng-2.00.zip). The ZIP includes both x86 and x64 plugins.
+1. Download [ZPAQ-ng-2.10.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.10/ZPAQ-ng-2.10.zip). The ZIP includes both x86 and x64 plugins.
 2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
 3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
 4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
@@ -52,6 +52,7 @@ Total Commander can pack and unpack in the background. Operations on different a
 
 | Version | Changes |
 | --- | --- |
+| 2.10 | When packing, select ZPAQ 7.15 (default) or zpaqfranz 66.1. Only zpaqfranz offers method 6 (m4.5) with additional contexts. Levels 0-5 are available with both encoders. Both modes use the same ZPAQ decoder and support appending to archives. |
 | 2.00 | Total byte progress during background packing and extraction. Improved I/O error handling and password cancellation. The About dialog shows the compiler, build date and GitHub homepage. |
 | 2.00 beta 4 | Progress updates while reading large files and faster cancellation during compression. Content-based ZPAQ detection. The ZIP now includes a Russian user guide and release history. |
 | 2.00 beta 3 | Background packing and extraction, with protection against conflicting writes. Package revision r1 updated the notices. |

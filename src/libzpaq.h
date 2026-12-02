@@ -1,4 +1,4 @@
-/* libzpaq.h - LIBZPAQ Version 7.06 header - Mar. 9, 2016.
+/* libzpaq.h - LIBZPAQ Version 7.12 header - Apr. 19, 2016.
 
   This software is provided as-is, with no warranty.
   I, Matt Mahoney, release this software into
@@ -916,10 +916,11 @@ void Array<T>::resize(size_t sz, int ex) {
     ::free((char*)data-offset);
   }
   n=0;
+  offset=0;
   if (sz==0) return;
   n=sz;
   const size_t nb=128+n*sizeof(T);  // test for overflow
-  if (nb<=128 || (nb-128)/sizeof(T)!=n) error("Array too big");
+  if (nb<=128 || (nb-128)/sizeof(T)!=n) n=0, error("Array too big");
   data=(T*)::calloc(nb, 1);
   if (!data) n=0, error("Out of memory");
   offset=64-(((char*)data-(char*)0)&63);
@@ -1501,6 +1502,9 @@ void compress(Reader* in, Writer* out, const char* method,
      const char* filename=0, const char* comment=0, bool dosha1=true);
 
 // Same as compress() but output is 1 block, ignoring block size parameter.
+void compressFranzBlock(StringBuffer* in, Writer* out, const char* method,
+     const char* filename=0, const char* comment=0, bool dosha1=true, void (*checkpoint)(void*)=0, void* context=0);
+
 void compressBlock(StringBuffer* in, Writer* out, const char* method,
      const char* filename=0, const char* comment=0, bool dosha1=true, void (*checkpoint)(void*)=0, void* context=0);
 

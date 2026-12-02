@@ -27,6 +27,15 @@ function Install-ReleaseAsset($asset, $directory, $executable) {
 
 Push-Location $PSScriptRoot
 try {
+    $metadata = Get-Content src/versions.h -Raw
+    $franzVersion = [regex]::Match($metadata, '(?m)^#define FRANZ_VERSION "([^"]+)"').Groups[1].Value
+    $franzCommit = [regex]::Match($metadata, '(?m)^#define FRANZ_COMMIT "([0-9a-f]{40})"').Groups[1].Value
+    $franz = Invoke-RestMethod https://api.github.com/repos/fcorbelli/zpaqfranz/releases/latest
+    if ($franz.draft -or $franz.prerelease -or $franz.tag_name -ne $franzVersion) {
+        throw "Update the vendored zpaqfranz encoder and run compatibility tests for release $($franz.tag_name)"
+    }
+    $revision = Invoke-RestMethod "https://api.github.com/repos/fcorbelli/zpaqfranz/commits/$franzVersion"
+    if ($revision.sha -ne $franzCommit) { throw 'Unexpected zpaqfranz tag commit' }
     $llvm = Invoke-RestMethod https://api.github.com/repos/llvm/llvm-project/releases/latest
     if ($llvm.draft -or $llvm.prerelease -or $llvm.tag_name -notmatch '^llvmorg-(\d+\.\d+\.\d+)$') {
         throw 'Cannot verify the latest stable LLVM release'
@@ -36,7 +45,7 @@ try {
     $distribution = "clang+llvm-$version-x86_64-pc-windows-msvc"
     $clang = Join-Path $tools "$distribution/bin/clang++.exe"
     Install-ReleaseAsset ($llvm.assets | Where-Object name -eq "$distribution.tar.zst") $tools $clang
-    $banner = (& $clang --version | Select-Object -First 1)
+    $banner = @(& $clang --version)[0]
     if ($LASTEXITCODE -or $banner -notmatch '^clang version (\d+\.\d+\.\d+)(?:\s|$)' -or $Matches[1] -ne $version) {
         throw "Expected stable Clang $version, found '$banner'"
     }
@@ -68,7 +77,7 @@ try {
     }
     if ($BenchmarkOptimization -or $TestPlatform) { return }
     New-Item -ItemType Directory -Force dist | Out-Null
-    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,package/GUIDE.en.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00.zip -Force
+    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,package/GUIDE.en.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.10.zip -Force
 } finally {
     Pop-Location
 }

@@ -98,10 +98,63 @@ public static partial class Wcx {
         }
     }    [DllImport("user32",CharSet=CharSet.Unicode)]
     static extern uint GetDlgItemTextW(IntPtr window,int id,System.Text.StringBuilder text,int length);
+    [DllImport("user32", CharSet=CharSet.Unicode)]
+    static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wp, IntPtr lp);
+    [DllImport("user32",CharSet=CharSet.Unicode)]
+    static extern int GetWindowTextW(IntPtr window,System.Text.StringBuilder title,int size);
+    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
+    public static void ChooseEncoder(IntPtr module, int engine, int level, bool expectError) {
+        uint thread = GetCurrentThreadId();
+        bool changed = false, savedError = false, valid = false;
+        string unexpected = null;
+        using (var finished = new System.Threading.ManualResetEvent(false)) {
+            var observer = System.Threading.Tasks.Task.Run(delegate {
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (!finished.WaitOne(10)) {
+                    EnumThreadWindows(thread, delegate(IntPtr w,IntPtr ignored) {
+                        var title = new System.Text.StringBuilder(256);
+                        GetWindowTextW(w,title,title.Capacity);
+                        if (!IsWindowEnabled(w)) return true;
+                        if (title.ToString()=="ZPAQ-ng: cannot save profile") {
+                            savedError=true;
+                            PostMessage(w,0x111,new IntPtr(1),IntPtr.Zero);
+                            return true;
+                        }
+                        var combo=GetDlgItem(w,1808);
+                        if (combo!=IntPtr.Zero && !changed) {
+                            var levels=GetDlgItem(w,1112);
+                            SendMessageW(combo,0x14e,new IntPtr(engine),IntPtr.Zero);
+                            SendMessageW(w,0x111,new IntPtr(65536+1808),combo);
+                            valid=SendMessageW(levels,0x146,IntPtr.Zero,IntPtr.Zero).ToInt32()==6+engine;
+                            valid &= SendMessageW(levels,0x14e,new IntPtr(level),IntPtr.Zero).ToInt32()==level;
+                            changed=true;
+                            PostMessage(w,0x111,new IntPtr(valid ? 1 : 2),IntPtr.Zero);
+                        } else if(combo!=IntPtr.Zero && savedError) {
+                            PostMessage(w,0x111,new IntPtr(2),IntPtr.Zero);
+                        } else if(elapsed.ElapsedMilliseconds>15000 && title.Length>0) {
+                            unexpected=title.ToString();
+                            PostMessage(w,0x10,IntPtr.Zero,IntPtr.Zero);
+                        }
+                        return true;
+                    },IntPtr.Zero);
+                }
+            });
+            try {ConfigurePacker(IntPtr.Zero,module);}
+            finally {finished.Set();observer.Wait();}
+        }
+        if(!valid || savedError!=expectError || unexpected!=null)
+            throw new Exception("Encoder selection "+engine+"/"+level+" failed: savedError="+savedError+", window="+unexpected);
+    }
+    [DllImport("user32")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+    [DllImport("user32")] static extern IntPtr GetThreadDpiAwarenessContext();
+    [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32")] static extern bool AreDpiAwarenessContextsEqual(IntPtr left,IntPtr right);
+    [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr window);
     public static void CheckAbout(IntPtr module) {
         uint thread=GetCurrentThreadId();
         string metadata=null, homepage=null, heading=null, version=null;
-        bool requested=false;
+        bool requested=false, settingsPm=false, aboutPm=false;
+        uint monitorDpi=0;
         var observer=System.Threading.Tasks.Task.Run(delegate {
             var clock=System.Diagnostics.Stopwatch.StartNew();
             while(clock.ElapsedMilliseconds<15000) {
@@ -109,12 +162,15 @@ public static partial class Wcx {
                 EnumThreadWindows(thread,delegate(IntPtr window,IntPtr context) {
                     if(GetDlgItem(window,1803)!=IntPtr.Zero) {
                         var text=new System.Text.StringBuilder(256);
+                        aboutPm=AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(window),new IntPtr(-4));
                         GetDlgItemTextW(window,1802,text,text.Capacity); metadata=text.ToString();
                         GetDlgItemTextW(window,1803,text,text.Capacity); homepage=text.ToString();
                         GetDlgItemTextW(window,1804,text,text.Capacity); heading=text.ToString();
                         GetDlgItemTextW(window,1805,text,text.Capacity); version=text.ToString();
                         PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
                     } else if(GetDlgItem(window,1800)!=IntPtr.Zero) {
+                        settingsPm=AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(window),new IntPtr(-4));
+                        monitorDpi=GetDpiForWindow(window);
                         if(!requested) {requested=true; PostMessage(window,0x111,new IntPtr(1800),IntPtr.Zero);}
                         else if(metadata!=null || clock.ElapsedMilliseconds>12000) {
                             PostMessage(window,0x111,new IntPtr(2),IntPtr.Zero); closed=true;
@@ -126,10 +182,16 @@ public static partial class Wcx {
                 System.Threading.Thread.Sleep(20);
             }
         });
-        ConfigurePacker(IntPtr.Zero,module);
-        observer.Wait();
+        IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-1));
+        try {
+            ConfigurePacker(IntPtr.Zero,module);
+            observer.Wait();
+            if(!settingsPm || !aboutPm || monitorDpi==0 || !AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),new IntPtr(-1)))
+                throw new Exception("DPI awareness or host context mismatch");
+            Console.WriteLine("PASS settings and About Per-Monitor V2, actual DPI="+monitorDpi+", host restored");
+        } finally {SetThreadDpiAwarenessContext(previous);}
         if(metadata==null || !System.Text.RegularExpressions.Regex.IsMatch(metadata,@"^Clang \d+\.\d+\.\d+ +/ +\d{4}-\d{2}-\d{2} UTC +/ +"+(IntPtr.Size==8?"x64":"x86")+"$") ||
-           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.00")
+           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.10")
             throw new Exception("About dialog metadata mismatch: "+metadata);
     }
     public static void CheckProfile(IntPtr module,string expected,string updated,string[] captions) {
