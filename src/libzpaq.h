@@ -1502,7 +1502,7 @@ void compress(Reader* in, Writer* out, const char* method,
 
 // Same as compress() but output is 1 block, ignoring block size parameter.
 void compressBlock(StringBuffer* in, Writer* out, const char* method,
-     const char* filename=0, const char* comment=0, bool dosha1=true);
+     const char* filename=0, const char* comment=0, bool dosha1=true, void (*checkpoint)(void*)=0, void* context=0);
 
 }  // namespace libzpaq
 

@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.00 beta 3 - 2026-12-02
+ZPAQ-ng 2.00 beta 4 - 2026-12-02
 
 */
 
@@ -375,7 +375,7 @@ thread_local size_t g_full_version_last = 0;
 
 // global options
 bool ALL_VERSIONS = false;
-bool ALL_VERSIONS_DATES = false;
+bool ALL_VERSIONS_DATES = true;
 bool ALL_VERSIONS_CDIR = false;
 bool ALL_VERSIONS_CDIR_DELETED = false;
 bool FORCE_ADD_IDENT = false;
@@ -391,7 +391,7 @@ bool MASK_EMPTY = false;
 // A WCX add list is a selection, not a complete filesystem snapshot.
 bool KEEP_DELETED = true;
 bool USE_ROLLBACK = false;
-bool PACK_DISCARD = false;
+bool PACK_DISCARD = true;
 bool COMP_BLOCK_STATS = false;
 bool BLOCK_SIZE_OVR = false;
 bool FULL_STATE_EXTRACT = false;
@@ -1263,6 +1263,7 @@ class InputFile: public File, public libzpaq::Reader {
 	HANDLE in;  // input file handle
 	DWORD n;    // buffer size
 public:
+	DWORD read_error = ERROR_SUCCESS;
 	InputFile(): in(INVALID_HANDLE_VALUE), n(0) {}
 	
 	// Open for reading. Return true if successful.
@@ -1286,7 +1287,7 @@ public:
 		if (ptr>=int(n)) {
 			assert(ptr==int(n));
 			ptr=0;
-			ReadFile(in, &buf[0], BUFSIZE, &n, NULL);
+			if (!ReadFile(in, &buf[0], BUFSIZE, &n, NULL)) { read_error = GetLastError(); n = 0; }
 			if (n==0)
 				return EOF;
 			if (aes) {
@@ -2383,6 +2384,8 @@ typedef struct _PROGRESSdat {
 
 
 typedef struct _WRAPPERdata {
+	bool source_read_error = false;
+    bool finalizing = false;
 	const int thread_count = U_THREADS;
 	const int compression_level = U_CLEVEL;
 	const int block_size = U_BLOCKSIZE;
@@ -2539,7 +2542,11 @@ typedef struct _WRAPPERdata {
 			if(!last_display.length() && extract && !cancel)
 				last_display = L"\r\n" + (*languagemap)[1000].first;
 			
-			if (!extract) last_display += L"\r\n" + (*languagemap)[1005].first;
+			if (!extract) {
+                size_t suffix = last_display.find(L'\r');
+                if (suffix != std::wstring::npos) last_display.erase(suffix);
+                last_display += L"\r\n" + (*languagemap)[1005].first;
+            }
 			if(td > ts)
 				td = ts;
 			float f = ((td*100.0f) / (ts+0.5f)) + 0.5f + 1000;
@@ -2548,8 +2555,7 @@ typedef struct _WRAPPERdata {
 			percentage = (percentage > -1000) ? -1000 : percentage;
 			percentage = (percentage < -1100) ? -1100 : percentage;
 			// (0..-100) for first (only) progress bar when packing
-			if(!extract)
-				percentage += 1000;
+			if(!extract) percentage = std::max(-99, percentage + 1000);
 			// temp. extraction seems to show only one p. bar
 			if(is_tmp_extract > 0)
 				percentage += 1000;
@@ -2586,8 +2592,12 @@ typedef struct _WRAPPERdata {
 			canceled += in;
 		int tmp = canceled;
 		if(_extern) {
-			if(/*!canceled &&*/ queue && progress_proc)
-				v_pdat.push_back(*queue);
+			if(queue && progress_proc) {
+                if (!extract && !v_pdat.empty()) {
+                    if (queue->method_str.empty()) queue->method_str = v_pdat.back().method_str;
+                    v_pdat.back() = *queue;
+                } else v_pdat.push_back(*queue);
+            }
 			LeaveCriticalSection(&_csCancel);
 		}
 		return tmp;
@@ -2757,7 +2767,7 @@ public:
 		thw->UnpSize = 0;
 		thw->UnpSizeHigh = 0;
 		thw->FileAttr = 0;
-		thw->Reserved[0] = 0;
+		memset(thw->Reserved, 0, sizeof(thw->Reserved));
 		
 		// set date
 		thw->FileTime = get_dos_time(it->second);
@@ -3362,8 +3372,9 @@ private:
 public:
 	friend ThreadReturn WINAPI compressThread(void* arg);
 	friend ThreadReturn WINAPI writeThread(void* arg);
-	CompressJob(int threads, int buffers, libzpaq::Writer* f):
-			job(0), q(0), qsize(buffers), front(0), out(f) {
+	WRAPPERdata* operation;
+    CompressJob(int threads, int buffers, libzpaq::Writer* f, WRAPPERdata* owner):
+			job(0), q(0), qsize(buffers), front(0), out(f), operation(owner) {
 		
 		InitializeCriticalSection(&_csTfail);
 		
@@ -3471,8 +3482,18 @@ ThreadReturn WINAPI compressThread(void* arg) {
 			cj.state=CJ::COMPRESSING;
 			release(job.mutex);
 			job.compressors.wait();
-			libzpaq::compressBlock(&cj.in, &cj.out, cj.method.c_str(),
-				cj.filename.c_str(), cj.comment=="" ? 0 : cj.comment.c_str());
+			struct DiscardBlock {};
+            auto checkpoint = [](void* owner) {
+                if (static_cast<WRAPPERdata*>(owner)->gs_cancel()) throw DiscardBlock();
+            };
+            try {
+                if (job.operation->PACK_DISCARD) checkpoint(job.operation);
+                libzpaq::compressBlock(&cj.in, &cj.out, cj.method.c_str(), cj.filename.c_str(),
+                    cj.comment.empty() ? nullptr : cj.comment.c_str(), true,
+                    job.operation->PACK_DISCARD ? +checkpoint : nullptr, job.operation);
+            } catch (const DiscardBlock&) {
+                cj.out.resize(0); // Nothing from an unfinished block reaches the writer.
+            }
 			cj.in.resize(0);
 			lock(job.mutex);
 			cj.state=CJ::COMPRESSED;
@@ -3680,7 +3701,7 @@ int Jidac::add_bg() {
 	if (!h_add) return 1;
 	HANDLE events[] = {h_add, wdat->commit_requested};
 	for (;;) {
-		DWORD state = WaitForMultipleObjects(2, events, FALSE, 100);
+		DWORD state = WaitForMultipleObjects(2, events, FALSE, 50);
 		if (state == WAIT_OBJECT_0) break;
 		wdat->show_progress();
 		if (state == WAIT_OBJECT_0 + 1) {
@@ -3907,7 +3928,7 @@ int Jidac::add() {
 	// Start compress and write jobs
 	vector<ThreadID> tid(threads*2-1);
 	ThreadID wid;
-	CompressJob job(threads, tid.size(), wp.a);
+	CompressJob job(threads, tid.size(), wp.a, wdat);
 	/*printf("Adding %1.6f MB in %d files -method %s -threads %d at %s.\n",
 		total_size/1000000.0, size(vf), method.c_str(), threads,
 		dateToString(date).c_str());*/
@@ -3963,8 +3984,9 @@ int Jidac::add() {
 	vector<unsigned> blocklist;  // list of starting fragments
 	
 	// For each file to be added
+	ULONGLONG next_progress = GetTickCount64();
 	unsigned fi=0;
-	for (; fi<=vf.size() && canceled != c_state_file_end && !job.tfail(); ++fi) {
+	for (; fi<=vf.size() && canceled != c_state_file_end && !job.tfail() && !wdat->source_read_error; ++fi) {
 		InputFile in;
 		if (fi<vf.size() && canceled != c_state_file_pre) {
 			assert(vf[fi]->second.ptr.size()==0);
@@ -3981,7 +4003,8 @@ int Jidac::add() {
 			}
 			
 			// Open input file
-			if (!in.open(p->second.fullpath->c_str())) {  // skip if not found
+			if (!in.open(p->second.fullpath->c_str())) {
+                    wdat->source_read_error = true;
 				p->second.date=0;
 				total_size-=p->second.size;
 				//printerr(p->first.c_str());
@@ -4024,8 +4047,26 @@ int Jidac::add() {
 							|| (fragment<=22 && h<(1u<<(22-fragment)) && sz>=MIN_FRAGMENT))
 						break;
 				}
-				assert(sz<=MAX_FRAGMENT);
+				if (in.read_error != ERROR_SUCCESS) {
+                    SetLastError(in.read_error);
+                    __printf(true, vf[fi]->second.fullpath->c_str());
+                    wdat->source_read_error = true;
+                    break;
+                }
+                assert(sz<=MAX_FRAGMENT);
 				total_done+=sz;
+                if (wdat->progress_proc) {
+                    const ULONGLONG now = GetTickCount64();
+                    if (now >= next_progress) {
+                        next_progress = now + 50;
+                        bool stop = false;
+                        check_cancel(stop, vf[fi]->second.display, total_size, total_done, wdat);
+                        if (stop && wdat->PACK_DISCARD) {
+                            canceled = c_state_file_pre;
+                            break;
+                        }
+                    }
+                }
 				
 				// Look for matching fragment
 				assert(uint64_t(sz)==sha1.usize());
@@ -4220,6 +4261,7 @@ int Jidac::add() {
 			canceled = c_state_file_end;
 		
 	}  // end for each file fi
+	if (wdat->source_read_error || (wdat->PACK_DISCARD && canceled != c_state_not)) sb.resize(0);
 	assert(sb.size()==0);
 	
 	// Wait for jobs to finish
@@ -4244,10 +4286,10 @@ int Jidac::add() {
 		return 1;
 	}
 	// an error in a thread precedes a quick cancel
-	else if(wdat->PACK_DISCARD && (canceled == c_state_file_end || wdat->gs_cancel())) {
+	else if(wdat->source_read_error || (wdat->PACK_DISCARD && (canceled == c_state_file_end || wdat->gs_cancel()))) {
 		out.truncate(header_pos);
 		if (wp.b) index.truncate(index_pos);
-		return errors>0;
+		return wdat->source_read_error || errors>0;
 	}
 	
 	
@@ -4377,6 +4419,7 @@ int Jidac::add() {
 		if (wp.b) index.truncate(index_pos);
 		return errors > 0;
 	}
+	wdat->finalizing = true;
 	// Back up and write the header
 	int64_t archive_end=0;
 	archive_end=out.tell();
@@ -5568,7 +5611,7 @@ int Jidac::list(tHeaderDataExW* thw) {
 	else if(p->first.length() && p->first[p->first.length() - 1] == '/')
 		thw->FileAttr = 0x10;
 	
-	thw->Reserved[0] = 0;
+	memset(thw->Reserved, 0, sizeof(thw->Reserved));
 	
 	// remember last iterator
 	wdat->last_entry = p;
@@ -6138,7 +6181,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
 			// Dialog title
-			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 3  \u00A9 2026-12-02 nr084").c_str());
+			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 4  \u00A9 2026-12-02 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 			std::wstringstream wss;
 			int ncpu = numberOfProcessors();
@@ -6312,7 +6355,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			break;
 		case WM_COMMAND:
             if (LOWORD(wParam) == IDC_ABOUT_ZPAQ) {
-                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 3\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 4\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
                 return TRUE;
             }
 			// do a memcheck whenever the comp.level, block size or thread number changed
@@ -6918,10 +6961,32 @@ wcx_export int __stdcall GetBackgroundFlags() {
 }
 
 
+wcx_export BOOL __stdcall CanYouHandleThisFileW(WCHAR* path) {
+    if (!path) return FALSE;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    unsigned char bytes[18];
+    DWORD count = 0;
+    BOOL ok = ReadFile(file, bytes, sizeof(bytes), &count, nullptr);
+    CloseHandle(file);
+    if (!ok) return FALSE;
+    static const unsigned char tag[] = {0x37,0x6b,0x53,0x74,0xa0,0x31,0x83,0xd3,0x8c,0xb2,0x28,0xb0,0xd3};
+    size_t off = count >= sizeof(tag) && memcmp(bytes, tag, sizeof(tag)) == 0 ? sizeof(tag) : 0;
+    return count >= off + 5 && memcmp(bytes+off, "zPQ", 3) == 0 &&
+           (bytes[off+3] == 1 || bytes[off+3] == 2) && bytes[off+4] == 1;
+}
+
+wcx_export BOOL __stdcall CanYouHandleThisFile(char* path) {
+    if (!path) return FALSE;
+    wchar_t wide[MAX_PATH];
+    return MultiByteToWideChar(CP_ACP, 0, path, -1, wide, MAX_PATH) && CanYouHandleThisFileW(wide);
+}
+
 wcx_export int __stdcall GetPackerCaps() {
     SettingsRead settings;
 	// PK_CAPS_MODIFY so that we can overwrite existing files
-	return ((int)PK_CAPS_NEW | PK_CAPS_MODIFY | PK_CAPS_MULTIPLE | PK_CAPS_OPTIONS
+	return ((int)PK_CAPS_BY_CONTENT | PK_CAPS_NEW | PK_CAPS_MODIFY | PK_CAPS_MULTIPLE | PK_CAPS_OPTIONS
 			| (TEXT_SEARCH ? (PK_CAPS_SEARCHTEXT) : (0)) | PK_CAPS_ENCRYPT);
 }
 
@@ -7114,7 +7179,7 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	wrapper->wrapperdata->progress_proc = pending_pack_progress;
 	
 	if (wrapper->wrapperdata->progress_proc &&
-		!wrapper->wrapperdata->progress_proc(&(*languagemap)[1003].first[0], 0)) {
+		!wrapper->wrapperdata->progress_proc(&(*languagemap)[1006].first[0], 0)) {
 		delete wrapper;
 		return E_EABORTED;
 	}
@@ -7203,8 +7268,11 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 		if(es.length() || wes.length()) {
 			errorcode = 1;
 			str2wstr(es.data(), es.length(), wes, false);
-			if(!pw_ask)
-				MessageBox(NULL, wes.c_str(), (*languagemap)[1060].first.c_str(), MB_OK|MB_ICONWARNING);
+			if(!pw_ask) {
+            const int message = wrapper->wrapperdata->source_read_error ? 1061 : (wrapper->wrapperdata->finalizing ? 1063 : 1062);
+            wes = (*languagemap)[message].first + L"\n" + fullpath_w + L"\n" + wes;
+            MessageBox(NULL, wes.c_str(), (*languagemap)[1060].first.c_str(), MB_OK|MB_ICONWARNING);
+        }
 			else {
 				bool cached = false;
 				string hash_cached;
@@ -7307,7 +7375,15 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	
 	PACKdat packdat;
 	size_t alength = 0;
-	while(*AddList) {
+	ULONGLONG next_collection_update = GetTickCount64() + 50;
+    while(*AddList) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= next_collection_update && wrapper->wrapperdata->progress_proc) {
+            next_collection_update = now + 50;
+            std::wstring display = AddList;
+            display += L"\r\n" + (*languagemap)[1006].first;
+            if (!wrapper->wrapperdata->progress_proc(&display[0], 0)) { delete wrapper; return E_EABORTED; }
+        }
 		// *** internal name ***
 		if(SubPath && *SubPath && (!until.length() || SubPath_rest.length())) {
 			ws.assign(until.length() ? SubPath_rest : SubPath);
@@ -7519,8 +7595,11 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 		str2wstr(es.data(), es.length(), wes, false);
 		// no need, since jidac.archive is already winpath
 		//std::replace(wes.begin(), wes.end(), L'/', L'\\');
-		if(!pw_ask)
-			MessageBox(NULL, wes.c_str(), (*languagemap)[1060].first.c_str(), MB_OK|MB_ICONWARNING);
+		if(!pw_ask) {
+            const int message = wrapper->wrapperdata->source_read_error ? 1061 : (wrapper->wrapperdata->finalizing ? 1063 : 1062);
+            wes = (*languagemap)[message].first + L"\n" + fullpath_w + L"\n" + wes;
+            MessageBox(NULL, wes.c_str(), (*languagemap)[1060].first.c_str(), MB_OK|MB_ICONWARNING);
+        }
 		else {
 			pw.clear();
 			
@@ -7599,7 +7678,9 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	
 	
 	// important
+	const bool read_failed = wrapper->wrapperdata->source_read_error;
 	delete wrapper;
+	if (read_failed) return E_EREAD;
 	
 	// 
 	if(cancel) {
@@ -7884,6 +7965,8 @@ wcx_export int __stdcall ReadHeaderExW(HANDLE hArcData, tHeaderDataExW* thw) {
 	// no reasonable errorcode for such occasion...
 	if(!wrapper)
 		return E_SMALL_BUF;
+	if (!thw) return E_SMALL_BUF;
+	memset(thw->Reserved, 0, sizeof(thw->Reserved));
 	int errorcode = wrapper->jidac->__list(NULL, thw);
 	if(!errorcode)
 		return 0;
@@ -8097,7 +8180,7 @@ wcx_export void __stdcall SetProcessDataProcW(HANDLE hArcData, tProcessDataProcW
 // it's probably not the best solution to hard-code all strings,
 // but using Windows string resources is quite cumbersome as well
 void language_prepare() {
-	(*languagemap)[1003] = str_pair(L"Collecting files");
+	(*languagemap)[1006] = str_pair(L"Collecting files");
 	(*languagemap)[1004] = str_pair(L"Finalizing snapshot");
 	(*languagemap)[1005] = str_pair(L"Writing archive data");
 	(*languagemap)[10] = str_pair(L"OK");
@@ -8184,6 +8267,9 @@ void language_prepare() {
 	(*languagemap)[1050] = str_pair(L"(no password?)");
 	(*languagemap)[1051] = str_pair(L"password incorrect");
 	(*languagemap)[1060] = str_pair(L"Pack error");
+    (*languagemap)[1061] = str_pair(L"Source read failed. The new snapshot was not committed.");
+    (*languagemap)[1062] = str_pair(L"Archive update failed before the new snapshot was committed.");
+    (*languagemap)[1063] = str_pair(L"Could not confirm the final write. Reopen the archive to check its latest complete snapshot.");
 	(*languagemap)[1110] = str_pair(L"Memory requirements might be high.");
 	(*languagemap)[1111] = str_pair(L"Proceed anyway?");
 	(*languagemap)[1112] = str_pair(L"Background ZPAQ operation(s) still active.");

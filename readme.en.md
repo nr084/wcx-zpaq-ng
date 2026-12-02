@@ -2,14 +2,16 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta 3** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta 4** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
 
 ## Download and install
 
-1. Download [ZPAQ-ng-2.00-beta.3-r1.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.3-r1/ZPAQ-ng-2.00-beta.3-r1.zip). The ZIP includes both x86 and x64 plugins.
+1. Download [ZPAQ-ng-2.00-beta.4.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.4/ZPAQ-ng-2.00-beta.4.zip). The ZIP includes both x86 and x64 plugins.
 2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
 3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
 4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
+
+The ZIP includes a Russian user guide, GUIDE.ru.txt, with a worked example of restoring an earlier revision, an explanation of cancellation and the release history.
 
 ![Total Commander displaying the history of Workshop-history.zpaq on the left and the source files on the right](assets/screenshots/history.png)
 
@@ -30,10 +32,10 @@ Under **History**, enable **Show all archive versions** to browse history in a p
 
 ## Changes since WCX ZPAQ 1.5.5
 
-| Area | What's new in 2.00 beta 3 |
+| Area | What's new in 2.00 beta 4 |
 | --- | --- |
 | Appending files | A fresh profile keeps unselected files in the current snapshot. If a write fails, the plugin reports the error and the previous snapshot remains accessible. |
-| Progress and cancellation | Progress identifies file collection, writing and finalization. Cancellation is checked before the new snapshot is committed. Each operation has its own progress callback. |
+| Progress and cancellation | Progress shows the file being collected and advances as fragments of a large file are read. In a fresh profile, cancellation discards the current update. Cancellation is checked before the new snapshot is committed. Each operation has its own progress callback. |
 | Settings | Archive, history and advanced options have dedicated groups. Dialogs at different font sizes share a common template. |
 | Unicode | Settings use the Windows Unicode API. Custom labels in a shared ANSI profile can travel between systems with different code pages. |
 | History and volumes | Volume number detection and the conversion of UTC snapshot timestamps to local panel time have been corrected. |
@@ -43,6 +45,16 @@ Under **History**, enable **Show all archive versions** to browse history in a p
 The plugin and the original zpaq 7.15 CLI took turns creating, updating and extracting archives. Tests on x86 and x64 cover levels 0–5, file replacement, recovery of the first snapshot and SHA-256 content checks. Filename tests include Cyrillic, CJK, Arabic, combining marks and supplementary Unicode characters.
 
 Total Commander can pack and unpack in the background. Operations on different archives can run concurrently. If another plugin operation is already using an archive, an attempt to modify it returns an open error. Retry once the first operation finishes.
+
+## Version history
+
+| Version | Changes |
+| --- | --- |
+| 2.00 beta 4 | Progress updates while reading large files and faster cancellation during compression. Content-based ZPAQ detection. The ZIP now includes a Russian user guide and release history. |
+| 2.00 beta 3 | Background packing and extraction, with protection against conflicting writes. Package revision r1 updated the notices. |
+| 2.00 beta 2 | Revised settings, Unicode profiles, volume detection and timestamp display. Cancellation is checked before a snapshot is committed. |
+| 2.00 beta | First ZPAQ-ng release for x86 and x64. Fresh profiles preserve unselected entries when appending files. |
+| 1.5.5 | Original WCX plugin by Michael Loster, the starting point for ZPAQ-ng. |
 
 ## Credits and license
 

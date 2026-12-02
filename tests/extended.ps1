@@ -12,7 +12,21 @@ if ($LargeFile) {
     & $Cli x $archive -to restored -threads 1
     if ($LASTEXITCODE -or (Get-Item restored/sparse.bin).Length -ne 4294967297 -or
         (Get-FileHash restored/sparse.bin).Hash -ne (Get-FileHash sparse.bin).Hash) { throw 'Large-file mismatch' }
-    Write-Output "PASS $Plugin >4 GiB"
+    & $Cli a large-cli.zpaq sparse.bin -method 1 -threads 1
+    if ($LASTEXITCODE) {throw 'CLI large-file pack failed'}
+    $data = New-Object Wcx+OpenData
+    $data.archive = Join-Path $work 'large-cli.zpaq'
+    $handle = [Wcx]::OpenArchiveW([ref]$data)
+    if ($handle -eq [IntPtr]::Zero) {throw 'Large-file header open failed'}
+    $header = [Runtime.InteropServices.Marshal]::AllocHGlobal(8192)
+    try {
+        if ([Wcx]::ReadHeaderExW($handle,$header) -or [Runtime.InteropServices.Marshal]::ReadInt32($header,4108) -ne 1 -or
+            [Runtime.InteropServices.Marshal]::ReadInt32($header,4112) -ne 1) {throw 'Incorrect high/low WCX size fields'}
+    } finally {[Runtime.InteropServices.Marshal]::FreeHGlobal($header);[void][Wcx]::CloseArchive($handle)}
+    $dst = New-Item -ItemType Directory large-restored
+    Extract-Wcx $data.archive $dst.FullName
+    if ((Get-FileHash large-restored/sparse.bin).Hash -ne (Get-FileHash sparse.bin).Hash) {throw 'Reverse large-file hash mismatch'}
+    Write-Output "PASS $Plugin >4 GiB in both directions, including high and low WCX size fields"
     return
 }
 

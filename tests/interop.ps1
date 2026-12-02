@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
 $Plugin = (Resolve-Path $Plugin).Path
 $Cli = (Resolve-Path $Cli).Path
@@ -26,6 +26,7 @@ Add-Type -TypeDefinition (@"
 using System;
 using System.Runtime.InteropServices;
 public static partial class Wcx {
+    [DllImport(@"$Plugin", ExactSpelling=true, CharSet=CharSet.Unicode)] public static extern bool CanYouHandleThisFileW(string path);
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern int GetBackgroundFlags();
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     public struct OpenData {
@@ -44,8 +45,9 @@ public static partial class Wcx {
     public delegate int Progress(IntPtr name, int size);
     public static int cancelAfterPercent;
     public static bool canceled;
+    public static System.Diagnostics.Stopwatch cancelLatency = new System.Diagnostics.Stopwatch();
     public static Progress cancel = delegate(IntPtr name, int percent) {
-        if (percent < 0 && -percent >= cancelAfterPercent) canceled = true;
+        if (!canceled && percent < 0 && -percent >= cancelAfterPercent) { cancelLatency.Restart(); canceled = true; }
         return canceled ? 0 : 1;
     };
     public static Progress progress = delegate { return 1; };
@@ -89,9 +91,10 @@ function Extract-Wcx($archive, $output, $callback = [Wcx]::progress) {
 Push-Location $work
 try {
     $ini = Join-Path $work 'test.ini'
-    $settings = @('[ZPAQ]', "CompressionLevel=$Level", 'Threads=1', 'MemoryWarning=0')
+    $settings = @('[ZPAQ]', "CompressionLevel=$Level", "Threads=$Workers", 'MemoryWarning=0')
     if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
     if ($Extended) { $settings += 'StoreAds=1','ExtractAds=1','MultiPartDigits=2','BackgroundOpWarning=0' }
+    if ($History) { $settings += 'ShowAllVersions=1','ShowVersionsAsDate=1','ShowArchiveDefaultView=0' }
     if ($Mirror) { $settings += 'KeepDeletedFiles=0' }
     $settings | Set-Content $ini -Encoding ASCII
     $defaults = New-Object Wcx+Defaults
@@ -104,6 +107,11 @@ try {
         $expected = 'История-東京'
         $updated = 'Снимки-🌿'
         $prefix = "[Foreign]`r`nUntouched=84`r`n[ZPAQ]`r`nLanguage=Russian`r`nShowAllVersions=1`r`nShowArchiveDefaultView=1`r`nDefaultViewDirName="
+        $captions = @('Архив','История','Дополнительно')
+        if ($ProfileFormat -eq 'Portable') {
+            $prefix = $prefix.Replace('Language=Russian','Language=(default)')
+            $captions = @('Archive','History','Advanced')
+        }
         switch ($ProfileFormat) {
             Legacy {
                 $bytes = [Text.Encoding]::ASCII.GetBytes($prefix) + [byte[]](239,187,191) + [Text.Encoding]::UTF8.GetBytes($expected)
@@ -119,11 +127,11 @@ try {
     [Wcx]::PackSetDefaultParams([ref]$defaults)
     if ($ProfileFormat) {
         [Wcx]::CheckDialogLayouts($module)
-        [Wcx]::CheckProfile($module,$expected,$updated)
+        [Wcx]::CheckProfile($module,$expected,$updated,$captions)
         $saved = [IO.File]::ReadAllText($profilePath)
         $encoded = 'zpaq-u16:' + (($updated.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '')
         if (!$saved.Contains($encoded) -or !$saved.Contains('Untouched=84')) {throw 'INI write or unrelated setting mismatch'}
-        Write-Output "PASS $ProfileFormat profile, 24 scaled dialog layouts"
+        Write-Output "PASS $ProfileFormat profile, 32 dialog layouts and keyboard navigation"
         return
     }
     $null = New-Item -ItemType Directory via-cli,via-wcx
@@ -153,6 +161,14 @@ try {
         $noise = New-Object byte[] 4194304
         (New-Object Random 85).NextBytes($noise)
         [IO.File]::WriteAllBytes((Join-Path $work $names[2]),$noise)
+        if ($Workload -eq 'Text') {
+            foreach ($name in $names[1..2]) {[IO.File]::WriteAllText((Join-Path $work $name),('revision 84 Windows archive record ' * 120000))}
+        } elseif ($Workload -eq 'Binary') {
+            [IO.File]::WriteAllBytes((Join-Path $work $names[1]),$noise)
+            $noise[0] = $noise[0] -bxor 1
+            [Array]::Reverse($noise)
+            [IO.File]::WriteAllBytes((Join-Path $work $names[2]),$noise)
+        }
     }
     [Wcx]::SetProcessDataProcW([IntPtr](-1),[Wcx]::progress)
     $packed = Join-Path $work 'plugin.zpaq'
@@ -160,6 +176,45 @@ try {
     $result = [Wcx]::PackFilesW($packed,$null,$work.FullName,(($names -join [char]0) + [char]0 + [char]0),2)
     $packMs = $clock.Elapsed.TotalMilliseconds
     if ($result) { throw "Pack failed $result" }
+    $renamed = Join-Path $work 'snapshot.bin'
+    Copy-Item $packed $renamed
+    if (![Wcx]::CanYouHandleThisFileW($renamed) -or [Wcx]::CanYouHandleThisFileW((Join-Path $work $names[0]))) {throw 'Content detection mismatch'}
+    if ($History) {
+        $file = 'report.txt'
+        [IO.File]::WriteAllText((Join-Path $work $file),'Monday')
+        & $Cli a history.zpaq $file -method 1 -threads 1
+        if ($LASTEXITCODE) {throw 'First history snapshot failed'}
+        [IO.File]::WriteAllText((Join-Path $work $file),'Tuesday revision')
+        [IO.File]::SetLastWriteTimeUtc((Join-Path $work $file),[datetime]::UtcNow.AddSeconds(10))
+        & $Cli a history.zpaq $file -method 1 -threads 1
+        if ($LASTEXITCODE) {throw 'Second history snapshot failed'}
+        $data = New-Object Wcx+OpenData
+        $data.archive = Join-Path $work 'history.zpaq'
+        $data.mode = 1
+        $handle = [Wcx]::OpenArchiveW([ref]$data)
+        if ($handle -eq [IntPtr]::Zero) {throw 'Open history failed'}
+        $header = [Runtime.InteropServices.Marshal]::AllocHGlobal(8192)
+        $versions = @()
+        try {
+            while (($code = [Wcx]::ReadHeaderExW($handle,$header)) -eq 0) {
+                $name = [Runtime.InteropServices.Marshal]::PtrToStringUni([IntPtr]::Add($header,2048))
+                if ($name -match '^(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})[\\/]report\.txt$') {
+                    $versions += $Matches[1]
+                    $code = [Wcx]::ProcessFileW($handle,2,$null,(Join-Path $work ("saved-"+$Matches[1])))
+                } else {$code = [Wcx]::ProcessFileW($handle,0,$null,$null)}
+                if ($code) {throw "History entry failed $code"}
+            }
+            if ($code -ne 10) {throw 'Incomplete history listing'}
+        } finally {
+            [Runtime.InteropServices.Marshal]::FreeHGlobal($header)
+            if ([Wcx]::CloseArchive($handle)) {throw 'History extraction failed'}
+        }
+        $versions = @($versions | Sort-Object -Unique)
+        if ($versions.Count -ne 2 -or [IO.File]::ReadAllText((Join-Path $work ("saved-"+$versions[0]))) -ne 'Monday' -or
+            [IO.File]::ReadAllText((Join-Path $work ("saved-"+$versions[1]))) -ne 'Tuesday revision') {throw 'Historical data or date labels incorrect'}
+        Write-Output "PASS $Plugin (recover both dated revisions through WCX)"
+        return
+    }
     if ($TestPlatform) { . "$PSScriptRoot/platform-checks.ps1"; return }
     if ($Extended -or $LargeFile) { . "$PSScriptRoot/extended.ps1"; return }
     if ($CancelAppend) {
@@ -180,6 +235,8 @@ try {
             [Wcx]::canceled = $false
             [Wcx]::SetProcessDataProcW([IntPtr](-1),[Wcx]::cancel)
             $result = [Wcx]::PackFilesW($copy,$null,$work.FullName,($largeName + [char]0 + [char]0),2)
+            [Wcx]::cancelLatency.Stop()
+            Write-Output "Cancel at $threshold percent returned after $([Wcx]::cancelLatency.ElapsedMilliseconds) ms"
             if ($result -ne 21 -or ![Wcx]::canceled) { throw "Cancel at $threshold percent returned $result" }
             $out = New-Item -ItemType Directory "restored-$threshold"
             & $Cli x $copy -to $out.FullName -threads 1
@@ -220,7 +277,18 @@ try {
         }
     }
     if ($Benchmark) {
-        [pscustomobject]@{packed=(Get-Item $packed).Length; packMs=$packMs; extractMs=$extractMs} | ConvertTo-Json -Compress
+        $before = (Get-Item $packed).Length
+        $file = Join-Path $work $names[1]
+        $stamp = [IO.File]::GetLastWriteTimeUtc($file)
+        [IO.File]::AppendAllText($file,'small incremental update')
+        [IO.File]::SetLastWriteTimeUtc($file,$stamp.AddSeconds(10))
+        $clock.Restart()
+        $result = [Wcx]::PackFilesW($packed,$null,$work.FullName,($names[1]+[char]0+[char]0),2)
+        $appendMs = $clock.Elapsed.TotalMilliseconds
+        if ($result) {throw "Benchmark append failed $result"}
+        & $Cli x $packed -to bench-restored -threads 1
+        if ($LASTEXITCODE -or (Get-FileHash "bench-restored/$($names[1])").Hash -ne (Get-FileHash $file).Hash) {throw 'Benchmark update mismatch'}
+        [pscustomobject]@{workload=$Workload; workers=$Workers; packed=$before; updateBytes=(Get-Item $packed).Length-$before; packMs=$packMs; extractMs=$extractMs; appendMs=$appendMs; peakWorkingSet=(Get-Process -Id $PID).PeakWorkingSet64} | ConvertTo-Json -Compress
         return
     }
     # Modify a file and force a distinct ZPAQ timestamp for the next snapshot.

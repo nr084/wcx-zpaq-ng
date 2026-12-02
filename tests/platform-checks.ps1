@@ -1,18 +1,19 @@
-﻿# The test DLL uses real storage and Win32 time conversion. Only the selected
+# The test DLL uses real storage and Win32 time conversion. Only the selected
 # WriteFile call fails, or a specific time-zone rule is supplied to Windows.
 if ((Split-Path (Split-Path $Plugin -Parent) -Leaf) -ne 'test-platform') { throw 'Expected instrumented test DLL' }
 $file = 'new.bin'
 [IO.File]::WriteAllBytes((Join-Path $work $file),$random)
-foreach ($mode in 'data','header') {
+foreach ($mode in 'data','header','read') {
     $archive = Join-Path $work "disk-full-$mode.zpaq"
     Copy-Item $packed $archive
     # Change the payload so deduplication cannot eliminate the data write.
     $random[0] = $random[0] -bxor 1
     [IO.File]::WriteAllBytes((Join-Path $work $file),$random)
-    $env:ZPAQ_TEST_WRITE_FAILURE = $mode
+    if ($mode -eq 'read') {$env:ZPAQ_TEST_READ_FAILURE = $mode} else {$env:ZPAQ_TEST_WRITE_FAILURE = $mode}
     try { $result = [Wcx]::PackFilesW($archive,$null,$work.FullName,($file+[char]0+[char]0),2) }
-    finally { Remove-Item Env:ZPAQ_TEST_WRITE_FAILURE }
-    if ($result -ne 19) { throw "Expected E_EWRITE for $mode, got $result" }
+    finally { Remove-Item Env:ZPAQ_TEST_WRITE_FAILURE,Env:ZPAQ_TEST_READ_FAILURE -ErrorAction SilentlyContinue }
+    $expectedCode = if ($mode -eq 'read') {18} else {19}
+    if ($result -ne $expectedCode) { throw "Expected E_EWRITE for $mode, got $result" }
     & $Cli x $archive -to "restored-$mode" -threads 1
     if ($LASTEXITCODE) {throw "Recovery failed $mode"}
     foreach ($name in $names) {

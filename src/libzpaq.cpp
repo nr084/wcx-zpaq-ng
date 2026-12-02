@@ -7546,7 +7546,7 @@ std::string makeConfig(const char* method, int args[]) {
 // as a decimal string, plus " jDC\x01" for a journaling method (method[0]
 // is not 's'). Write the generated method to methodOut if not 0.
 void compressBlock(StringBuffer* in, Writer* out, const char* method_,
-                   const char* filename, const char* comment, bool dosha1) {
+                   const char* filename, const char* comment, bool dosha1, void (*checkpoint)(void*), void* context) {
   assert(in);
   assert(out);
   assert(method_);
@@ -7577,7 +7577,12 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
 #else
   if (dosha1) {
 #endif
-    sha1.write(in->c_str(), n);
+    for (unsigned off=0; off<n;) {
+      const unsigned chunk=MIN(n-off, 65536u);
+      if (checkpoint) checkpoint(context);
+      sha1.write(in->c_str()+off, chunk);
+      off+=chunk;
+    }
     sha1ptr=sha1.result();
   }
 
@@ -7711,16 +7716,20 @@ void compressBlock(StringBuffer* in, Writer* out, const char* method_,
   std::string cs=itos(n);
   if (comment) cs=cs+" "+comment;
   co.startSegment(filename, cs.c_str());
+  auto encode = [&]() {
+    if (!checkpoint) { co.compress(); return; }
+    do { checkpoint(context); } while (co.compress(16384));
+  };
   if (args[1]>=1 && args[1]<=7 && args[1]!=4) {  // LZ77 or BWT
     LZBuffer lz(*in, args);
     co.setInput(&lz);
-    co.compress();
+    encode();
   }
   else {  // compress with e8e9 or no preprocessing
     if (args[1]>=4 && args[1]<=7)
       e8e9(in->data(), in->size());
     co.setInput(in);
-    co.compress();
+    encode();
   }
 #ifdef DEBUG  // verify pre-post processing are inverses
   int64_t outsize;

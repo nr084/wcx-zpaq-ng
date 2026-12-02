@@ -182,8 +182,8 @@ typedef int (__stdcall *tPkCryptProcW)(int CryptoNr,int Mode,
 #else
 #define WCX_NAME(name)
 #endif
-wcx_export BOOL __stdcall CanYouHandleThisFile(char*);
-wcx_export BOOL __stdcall CanYouHandleThisFileW(WCHAR*);
+wcx_export BOOL __stdcall CanYouHandleThisFile(char*) WCX_NAME(CanYouHandleThisFile);
+wcx_export BOOL __stdcall CanYouHandleThisFileW(WCHAR*) WCX_NAME(CanYouHandleThisFileW);
 wcx_export int __stdcall CloseArchive(HANDLE) WCX_NAME(CloseArchive);
 wcx_export void __stdcall ConfigurePacker(HWND, HINSTANCE) WCX_NAME(ConfigurePacker);
 wcx_export int __stdcall DeleteFiles(char*, char*);

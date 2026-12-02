@@ -27,8 +27,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,3
- PRODUCTVERSION 2,0,0,3
+ FILEVERSION 2,0,0,4
+ PRODUCTVERSION 2,0,0,4
  FILEFLAGSMASK 0x17L
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -44,12 +44,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "ZPAQ file archiver plug-in for Total Commander - based on zpaq 7.07"
-            VALUE "FileVersion", "2.00 beta 3"
+            VALUE "FileVersion", "2.00 beta 4"
             VALUE "InternalName", "ZPAQ"
             VALUE "LegalCopyright", "© 2026-12-02 nr084; © 2015-17 milo1012"
             VALUE "OriginalFilename", "zpaq.wcx"
             VALUE "ProductName", "ZPAQ-ng for Total Commander"
-            VALUE "ProductVersion", "2.00 beta 3"
+            VALUE "ProductVersion", "2.00 beta 4"
         END
     END
     BLOCK "VarFileInfo"

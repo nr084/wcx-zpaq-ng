@@ -1,4 +1,6 @@
 EXPORTS
+	CanYouHandleThisFile
+	CanYouHandleThisFileW
 	CloseArchive
 	ConfigurePacker
 	GetBackgroundFlags

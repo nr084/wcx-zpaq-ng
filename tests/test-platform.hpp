@@ -19,9 +19,22 @@ inline BOOL test_write_file(HANDLE file, LPCVOID bytes, DWORD count, LPDWORD wri
     return WriteFile(file,bytes,count,written,overlap);
 }
 
+inline BOOL test_read_file(HANDLE file, LPVOID buf, DWORD count, LPDWORD read, LPOVERLAPPED overlap) {
+    wchar_t mode[16], path[1024];
+    if (GetEnvironmentVariableW(L"ZPAQ_TEST_READ_FAILURE", mode, 16)) {
+        const DWORD length = GetFinalPathNameByHandleW(file,path,1024,0);
+        if (length >= 8 && length < 1024 && !_wcsicmp(path+length-8,L"\\new.bin")) {
+            *read = 0;
+            SetLastError(ERROR_READ_FAULT);
+            return FALSE;
+        }
+    }
+    return ReadFile(file,buf,count,read,overlap);
+}
+
 inline int test_message(HWND parent, LPCWSTR text, LPCWSTR caption, UINT type) {
     wchar_t mode[16];
-    if (GetEnvironmentVariableW(L"ZPAQ_TEST_WRITE_FAILURE", mode, 16) && (type & MB_TYPEMASK) == MB_OK)
+    if ((GetEnvironmentVariableW(L"ZPAQ_TEST_WRITE_FAILURE", mode, 16) || GetEnvironmentVariableW(L"ZPAQ_TEST_READ_FAILURE", mode, 16)) && (type & MB_TYPEMASK) == MB_OK)
         return IDOK;
     return MessageBoxW(parent,text,caption,type);
 }
@@ -36,6 +49,7 @@ inline BOOL test_local_time(const TIME_ZONE_INFORMATION* zone, const SYSTEMTIME*
     return SystemTimeToTzSpecificLocalTime(zone,utc,local);
 }
 
+#define ReadFile test_read_file
 #define WriteFile test_write_file
 #define MessageBoxW test_message
 #define SystemTimeToTzSpecificLocalTime test_local_time

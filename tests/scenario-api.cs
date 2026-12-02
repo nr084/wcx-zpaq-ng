@@ -97,9 +97,9 @@ public static partial class Wcx {
         }
     }    [DllImport("user32",CharSet=CharSet.Unicode)]
     static extern uint GetDlgItemTextW(IntPtr window,int id,System.Text.StringBuilder text,int length);
-    public static void CheckProfile(IntPtr module,string expected,string updated) {
+    public static void CheckProfile(IntPtr module,string expected,string updated,string[] captions) {
         uint thread=GetCurrentThreadId();
-        string observed=null;
+        string observed=null; bool labelsOK=true;
         var observer=System.Threading.Tasks.Task.Run(delegate {
             var clock=System.Diagnostics.Stopwatch.StartNew();
             while(observed==null && clock.ElapsedMilliseconds<20000) {
@@ -108,6 +108,11 @@ public static partial class Wcx {
                     var text=new System.Text.StringBuilder(512);
                     GetDlgItemTextW(window,1129,text,text.Capacity);
                     observed=text.ToString();
+                    int[] ids={1110,1124,1140};
+                    for(int i=0;i<ids.Length;i++) {
+                        GetDlgItemTextW(window,ids[i],text,text.Capacity);
+                        if(text.ToString()!=captions[i]) labelsOK=false;
+                    }
                     SetDlgItemText(window,1129,updated);
                     PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
                     return false;
@@ -117,6 +122,7 @@ public static partial class Wcx {
         });
         ConfigurePacker(IntPtr.Zero,module);
         observer.Wait();
+        if(!labelsOK) throw new Exception("Localized group labels differ");
         if(observed!=expected) throw new Exception("Displayed INI value differs: "+observed);
     }
 
@@ -137,10 +143,12 @@ public static partial class Wcx {
         while(BitConverter.ToUInt16(data,at)!=0) at+=2;
         return at+2;
     }
+    [DllImport("user32")] static extern IntPtr GetNextDlgTabItem(IntPtr window, IntPtr current, bool previous);
+    [DllImport("user32")] static extern int GetDlgCtrlID(IntPtr child);
     public static void CheckDialogLayouts(IntPtr module) {
         DialogProc proc=delegate {return IntPtr.Zero;};
         foreach(int id in new int[]{101,102,103,104,110,111,112,113})
-        foreach(int scale in new int[]{125,150,200}) {
+        foreach(int scale in new int[]{100,125,150,200}) {
             IntPtr res=FindResourceW(module,new IntPtr(id),new IntPtr(5));
             if(res==IntPtr.Zero) throw new Exception("Missing dialog "+id);
             byte[] data=new byte[SizeofResource(module,res)];
@@ -155,6 +163,17 @@ public static partial class Wcx {
             try {
                 window=CreateDialogIndirectParamW(module,pinned.AddrOfPinnedObject(),IntPtr.Zero,proc,IntPtr.Zero);
                 if(window==IntPtr.Zero) throw new Exception("Cannot instantiate dialog "+id);
+                var visited = new System.Collections.Generic.HashSet<int>();
+                IntPtr first = GetNextDlgTabItem(window,IntPtr.Zero,false);
+                if (first == IntPtr.Zero) throw new Exception("No keyboard focus target");
+                IntPtr current=first;
+                do {
+                    if (!visited.Add(GetDlgCtrlID(current))) throw new Exception("Duplicate tab stop");
+                    current=GetNextDlgTabItem(window,current,false);
+                } while (current!=first && current!=IntPtr.Zero);
+                if (!visited.Contains(1) || !visited.Contains(2)) throw new Exception("OK or Cancel unreachable");
+                int firstId=GetDlgCtrlID(first);
+                if (firstId!=1112 && firstId!=1003) throw new Exception("Unexpected initial tab target "+firstId);
                 Rect client;
                 GetClientRect(window,out client);
                 bool clipped=false;
