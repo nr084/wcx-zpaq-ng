@@ -227,7 +227,7 @@ try {
     $timestamp = [IO.File]::GetLastWriteTimeUtc($changed)
     [IO.File]::AppendAllText($changed, ' revision 2')
     [IO.File]::SetLastWriteTimeUtc($changed, $timestamp.AddSeconds(10))
-    $added = '????? ? ???данные.bin'
+    $added = 'копия с пробелами.bin'
     Copy-Item $names[2] $added
     # Append to the WCX-created archive with the original CLI and extract with WCX.
     & $Cli a $packed $added -method $Level -threads 1
