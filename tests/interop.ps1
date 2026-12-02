@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
 $Plugin = (Resolve-Path $Plugin).Path
 $Cli = (Resolve-Path $Cli).Path
@@ -6,7 +6,7 @@ if ($SaveArchive) { $SaveArchive = [IO.Path]::GetFullPath($SaveArchive) }
 if ($ReadArchive) { $ReadArchive = (Resolve-Path $ReadArchive).Path }
 $work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ("zpaq-test-" + [guid]::NewGuid()))
 if ($ProfileFormat -and !$ProfileChild) {
-    $location = New-Item -ItemType Directory (Join-Path $work '??-??')
+    $location = New-Item -ItemType Directory (Join-Path $work '設定-🌿')
     try {
         Copy-Item $Plugin $location
         Copy-Item "$PSScriptRoot/../package/zpaq.lng" $location
@@ -21,7 +21,7 @@ if ($ProfileFormat -and !$ProfileChild) {
     return
 }
 $location = (Get-Item $Plugin).Directory
-$names = @('empty.bin','repeat.txt','??????.bin')
+$names = @('empty.bin','repeat.txt','данные.bin')
 Add-Type -TypeDefinition (@"
 using System;
 using System.Runtime.InteropServices;
@@ -100,8 +100,8 @@ try {
     $defaults.ini = $ini
     if ($ProfileFormat) {
         $profilePath = Join-Path $location 'zpaq.ini'
-        $expected = '???????-??'
-        $updated = '??????-??'
+        $expected = 'История-東京'
+        $updated = 'Снимки-🌿'
         $prefix = "[Foreign]`r`nUntouched=84`r`n[ZPAQ]`r`nLanguage=Russian`r`nShowAllVersions=1`r`nShowArchiveDefaultView=1`r`nDefaultViewDirName="
         switch ($ProfileFormat) {
             Legacy {
@@ -132,7 +132,7 @@ try {
     (New-Object Random 84).NextBytes($random)
     [IO.File]::WriteAllBytes((Join-Path $work $names[2]),$random)
     if ($Unicode) {
-        $more = @('??-??.txt','?????.txt','?-�.txt',("e" + [char]0x0301 + '.txt'),'??-??.bin')
+        $more = @('東京-資料.txt','مرحبا.txt','ё-é.txt',("e" + [char]0x0301 + '.txt'),'🔭-𠀋.bin')
         foreach ($name in $more) {
             [IO.File]::WriteAllText((Join-Path $work $name),$name)
         }
@@ -227,7 +227,7 @@ try {
     $timestamp = [IO.File]::GetLastWriteTimeUtc($changed)
     [IO.File]::AppendAllText($changed, ' revision 2')
     [IO.File]::SetLastWriteTimeUtc($changed, $timestamp.AddSeconds(10))
-    $added = '????? ? ?????????.bin'
+    $added = '????? ? ???данные.bin'
     Copy-Item $names[2] $added
     # Append to the WCX-created archive with the original CLI and extract with WCX.
     & $Cli a $packed $added -method $Level -threads 1
@@ -256,7 +256,7 @@ try {
         if ((Get-FileHash "original/$name").Hash -ne (Get-FileHash "via-cli/$name").Hash) { throw "First snapshot mismatch $name" }
     }
     if ($Unicode) {
-        $names = @('??.txt')
+        $names = @('🌌.txt')
         $out = New-Item -ItemType Directory utf8
         Extract-Wcx "$PSScriptRoot/fixtures/utf8.zpaq" $out.FullName
         if ([IO.File]::ReadAllText((Join-Path $out $names[0])) -cne 'ZPAQ UTF-8') { throw 'Four-byte UTF-8 fixture mismatch' }
