@@ -1,4 +1,4 @@
-# ZPAQ-ng
+# ZPAQ-ng — современный архиваторный плагин ZPAQ для Total Commander (x86 и x64)
 
 Русский · [English](readme.en.md)
 

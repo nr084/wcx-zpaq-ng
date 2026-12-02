@@ -1,4 +1,4 @@
-# ZPAQ-ng
+# ZPAQ-ng — a modern ZPAQ packer plugin for Total Commander (x86 and x64)
 
 [Русский](readme.md) · English
 
