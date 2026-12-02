@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
 $Plugin = (Resolve-Path $Plugin).Path
 $Cli = (Resolve-Path $Cli).Path
@@ -50,7 +50,12 @@ public static partial class Wcx {
         if (!canceled && percent < 0 && -percent >= cancelAfterPercent) { cancelLatency.Restart(); canceled = true; }
         return canceled ? 0 : 1;
     };
-    public static Progress progress = delegate { return 1; };
+    public static long processedBytes;
+    public static int byteUpdates;
+    public static Progress progress = delegate(IntPtr filename,int size) {
+        if(size>0) {processedBytes+=size;byteUpdates++;}
+        return 1;
+    };
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern void SetProcessDataProcW(IntPtr archive, Progress callback);
     [DllImport(@"$Plugin", ExactSpelling=true, CharSet=CharSet.Unicode)] public static extern int PackFilesW(string archive, string sub, string src, string files, int flags);
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern IntPtr OpenArchiveW(ref OpenData data);
@@ -92,6 +97,7 @@ Push-Location $work
 try {
     $ini = Join-Path $work 'test.ini'
     $settings = @('[ZPAQ]', "CompressionLevel=$Level", "Threads=$Workers", 'MemoryWarning=0')
+    if ($TestPlatform -or $BatchProgress -or $LargeFile) { $settings += 'SupportTextSearch=0' }
     if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
     if ($Extended) { $settings += 'StoreAds=1','ExtractAds=1','MultiPartDigits=2','BackgroundOpWarning=0' }
     if ($History) { $settings += 'ShowAllVersions=1','ShowVersionsAsDate=1','ShowArchiveDefaultView=0' }
@@ -127,6 +133,7 @@ try {
     [Wcx]::PackSetDefaultParams([ref]$defaults)
     if ($ProfileFormat) {
         [Wcx]::CheckDialogLayouts($module)
+        [Wcx]::CheckAbout($module)
         [Wcx]::CheckProfile($module,$expected,$updated,$captions)
         $saved = [IO.File]::ReadAllText($profilePath)
         $encoded = 'zpaq-u16:' + (($updated.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '')
@@ -179,6 +186,15 @@ try {
     $renamed = Join-Path $work 'snapshot.bin'
     Copy-Item $packed $renamed
     if (![Wcx]::CanYouHandleThisFileW($renamed) -or [Wcx]::CanYouHandleThisFileW((Join-Path $work $names[0]))) {throw 'Content detection mismatch'}
+    if ($BatchProgress) {
+        $size = ($names | ForEach-Object {(Get-Item $_).Length} | Measure-Object -Sum).Sum
+        if ([Wcx]::processedBytes -ne $size) {throw "Packing progress $([Wcx]::processedBytes) expected $size"}
+        [Wcx]::processedBytes=0
+        Extract-Wcx $packed (Join-Path $work 'via-wcx')
+        if ([Wcx]::processedBytes -ne $size) {throw "Batch extraction progress $([Wcx]::processedBytes) expected $size"}
+        Write-Output "PASS $Plugin batch WCX packing and extraction reported $size bytes each"
+        return
+    }
     if ($History) {
         $file = 'report.txt'
         [IO.File]::WriteAllText((Join-Path $work $file),'Monday')

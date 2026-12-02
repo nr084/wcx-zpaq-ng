@@ -53,6 +53,8 @@ try {
     Write-Host "Clang $version (-$optimization), Windows UCRT SDK $($mingw.tag_name)"
     $testFlags = @()
     if ($TestPlatform) { $testFlags = @('-include','tests/test-platform.hpp') }
+    $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    @("#define ZPAQ_CLANG_VERSION L`"$version`"", "#define ZPAQ_BUILD_DATE L`"$stamp UTC`"") | Set-Content (Join-Path $output 'build_info.h') -Encoding ascii
     foreach ($arch in 'x86_64','i686') {
         $target = "$arch-w64-mingw32"
         $name = if ($arch -eq 'i686') { 'zpaq.wcx' } else { 'zpaq.wcx64' }
@@ -61,12 +63,12 @@ try {
         & "$sdk/bin/$target-windres.exe" -I src -c 1252 src/wcx_zpaq.rc $resource
         if ($LASTEXITCODE) { throw "Resource compilation failed for $target" }
         $resourceDir = Join-Path $sdk "lib/clang/$($version.Split('.')[0])"
-        & $clang @testFlags "--target=$target" "--sysroot=$targetRoot" "-resource-dir=$resourceDir" "-L$targetRoot/lib" "-isystem" "$sdk/include/c++/v1" "-idirafter" "$sdk/include" -stdlib=libc++ -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -std=c++14 "-$optimization" -s -DNDEBUG -DUNICODE -D_UNICODE -DNOMINMAX -shared -static '-Wl,--kill-at' src/zpaq.cpp src/libzpaq.cpp $resource -lgdi32 -luser32 -ladvapi32 -lcomctl32 -o "$output/$name"
+        & $clang "-I$output" @testFlags "--target=$target" "--sysroot=$targetRoot" "-resource-dir=$resourceDir" "-L$targetRoot/lib" "-isystem" "$sdk/include/c++/v1" "-idirafter" "$sdk/include" -stdlib=libc++ -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -std=c++14 "-$optimization" -s -DNDEBUG -DUNICODE -D_UNICODE -DNOMINMAX -shared -static '-Wl,--kill-at' src/zpaq.cpp src/libzpaq.cpp $resource -lshell32 -lgdi32 -luser32 -ladvapi32 -lcomctl32 -o "$output/$name"
         if ($LASTEXITCODE) { throw "Compilation failed for $target" }
     }
     if ($BenchmarkOptimization -or $TestPlatform) { return }
     New-Item -ItemType Directory -Force dist | Out-Null
-    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00-beta.4.zip -Force
+    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,package/GUIDE.en.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00.zip -Force
 } finally {
     Pop-Location
 }

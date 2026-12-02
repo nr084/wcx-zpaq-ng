@@ -1,4 +1,4 @@
-ZPAQ-ng 2.00 beta 4 | (c) 2026-12-02 nr084
+ZPAQ-ng 2.00 | (c) 2026-12-02 nr084
 
 Original WCX plugin by Michael Loster (milo1012), 2015-2017.
 Distributed as freeware. The original author must be credited for use of modified or unmodified WCX source.

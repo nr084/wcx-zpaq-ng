@@ -16,6 +16,7 @@ public static partial class Wcx {
                 EnumThreadWindows(thread, delegate(IntPtr window, IntPtr context) {
                     if (GetDlgItem(window,1003) == IntPtr.Zero || GetDlgItem(window,1005) == IntPtr.Zero)
                         return true;
+                    if (password==null) {PostMessage(window,0x111,new IntPtr(2),IntPtr.Zero); done=true; return false;}
                     SetDlgItemText(window,1003,password);
                     SetDlgItemText(window,1005,password);
                     PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
@@ -97,6 +98,40 @@ public static partial class Wcx {
         }
     }    [DllImport("user32",CharSet=CharSet.Unicode)]
     static extern uint GetDlgItemTextW(IntPtr window,int id,System.Text.StringBuilder text,int length);
+    public static void CheckAbout(IntPtr module) {
+        uint thread=GetCurrentThreadId();
+        string metadata=null, homepage=null, heading=null, version=null;
+        bool requested=false;
+        var observer=System.Threading.Tasks.Task.Run(delegate {
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(clock.ElapsedMilliseconds<15000) {
+                bool closed=false;
+                EnumThreadWindows(thread,delegate(IntPtr window,IntPtr context) {
+                    if(GetDlgItem(window,1803)!=IntPtr.Zero) {
+                        var text=new System.Text.StringBuilder(256);
+                        GetDlgItemTextW(window,1802,text,text.Capacity); metadata=text.ToString();
+                        GetDlgItemTextW(window,1803,text,text.Capacity); homepage=text.ToString();
+                        GetDlgItemTextW(window,1804,text,text.Capacity); heading=text.ToString();
+                        GetDlgItemTextW(window,1805,text,text.Capacity); version=text.ToString();
+                        PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
+                    } else if(GetDlgItem(window,1800)!=IntPtr.Zero) {
+                        if(!requested) {requested=true; PostMessage(window,0x111,new IntPtr(1800),IntPtr.Zero);}
+                        else if(metadata!=null || clock.ElapsedMilliseconds>12000) {
+                            PostMessage(window,0x111,new IntPtr(2),IntPtr.Zero); closed=true;
+                        }
+                    }
+                    return true;
+                },IntPtr.Zero);
+                if(closed) return;
+                System.Threading.Thread.Sleep(20);
+            }
+        });
+        ConfigurePacker(IntPtr.Zero,module);
+        observer.Wait();
+        if(metadata==null || !System.Text.RegularExpressions.Regex.IsMatch(metadata,@"^Clang \d+\.\d+\.\d+ +/ +\d{4}-\d{2}-\d{2} UTC +/ +"+(IntPtr.Size==8?"x64":"x86")+"$") ||
+           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.00")
+            throw new Exception("About dialog metadata mismatch: "+metadata);
+    }
     public static void CheckProfile(IntPtr module,string expected,string updated,string[] captions) {
         uint thread=GetCurrentThreadId();
         string observed=null; bool labelsOK=true;

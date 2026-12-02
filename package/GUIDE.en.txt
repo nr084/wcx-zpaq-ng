@@ -1,0 +1,97 @@
+ZPAQ-ng 2.00 for Total Commander
+User guide | 2 December 2026
+
+Install and create your first archive
+------------------------------------
+Select the downloaded plugin ZIP in either Total Commander panel and press
+Enter. Confirm installation. To upgrade, use the directory containing your
+existing ZPAQ plugin. The ZIP includes both the x86 and x64 plugins.
+
+Select the files to archive and press Alt+F5. Choose the zpaq format, enter
+a name such as Project.zpaq and start packing. Press Enter on the resulting
+archive to browse it. To extract files, open a destination folder in the
+opposite panel, select entries in the archive and press F5. Ctrl+PageDown
+also opens an unencrypted ZPAQ archive with a different extension.
+
+How snapshots work
+------------------
+Suppose you archive a report and some photos on Monday. On Tuesday you edit
+the report and add it to the same archive. The new snapshot contains the
+revised report. Monday's snapshot still lets you recover the earlier text.
+
+ZPAQ splits data into fragments. When a fragment already exists in the
+archive, another snapshot can refer to it. Adding an updated folder usually
+takes less space than keeping another complete copy. The archive grows as
+you add data and history. A deletion marker hides an entry in that snapshot.
+Data needed by an earlier version stays in the archive.
+
+Restore an earlier file
+-----------------------
+Enable Show all archive versions in the plugin settings. Reopen the archive,
+choose the version directory and extract the old file with F5. Versions can
+be displayed by date. Use a separate destination folder to keep both copies.
+To recover the complete directory state at a snapshot, enable full archive
+state extraction in the history settings.
+
+With a fresh profile, appending one file keeps the other entries in the
+current snapshot. When upgrading an existing profile, check KeepDeletedFiles.
+With a value of 0, unselected files may be marked deleted in the new snapshot.
+
+Performance, background jobs and cancellation
+----------------------------------------------
+Archive settings control compression level, block size and worker count.
+Higher levels can take considerably more time and memory. The settings
+dialog displays a memory estimate. Background jobs let you continue using
+Total Commander's panels. You can process different archives concurrently.
+If another plugin operation is already changing the same archive, retry
+after it finishes.
+
+The collection stage displays filenames. While reading a large input file,
+progress counts the amount of source data examined. Compression and index
+writing can continue after reading completes. Snapshot finalization is shown
+separately. A fresh profile discards the current update on cancellation.
+An existing DiscardPackAbort=0 setting keeps the behavior of finishing the
+processed portion. Cancellation may take time during disk I/O or large-block
+preprocessing. Wait for the operation to return.
+
+Passwords, volumes and Windows files
+------------------------------------
+To protect a new archive, enable encryption in the packing dialog. Keep
+the password somewhere safe. The same password is required to read the
+archive. Keep the .zpaq extension on encrypted files.
+
+If the command-line zpaq produced part01.zpaq, part02.zpaq and so on, place
+the volumes together. Set multipart detection to two digits and open the
+first volume. With the last volume missing you may see only earlier completed
+snapshots. Restore the volume and reopen the first file.
+
+Filenames support Unicode. Storage and extraction of NTFS alternate data
+streams (ADS) can be enabled separately. The destination filesystem must
+support streams to restore them.
+
+Version history
+---------------
+WCX ZPAQ 1.5.5 - original Total Commander plugin by Michael Loster.
+
+2.00 beta - development continued as ZPAQ-ng. The x86 and x64 plugins kept
+the names zpaq.wcx and zpaq.wcx64. Fresh profiles preserve other entries
+when a single file is appended.
+
+2.00 beta 2 - shared dialog templates, grouped settings, Unicode profiles,
+improved volume detection and snapshot time display. Cancellation is checked
+before the new snapshot is committed.
+
+2.00 beta 3 - background packing and extraction, with protection against
+conflicting writes. Package revision r1 updated the notices.
+
+2.00 beta 4 - more frequent progress updates and cancellation checkpoints
+during fragment processing and block compression. Detects ordinary ZPAQ
+archives by content. Added the user guide and ASCII-compatible notices.
+
+2.00 - reports processed bytes during background packing and extraction,
+as well as read, seek and extraction write failures. Canceling a password
+prompt returns control to Total Commander. The About dialog shows the Clang
+version, UTC build date, architecture and a GitHub homepage button. Russian
+and English user guides include the release history.
+
+(c) 2026-12-02 nr084. See LICENSE and NOTICE.txt for distribution terms.

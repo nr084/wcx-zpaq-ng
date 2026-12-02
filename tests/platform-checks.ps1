@@ -51,3 +51,21 @@ foreach ($bias in 0,480,-540) {
     }
 }
 Write-Output "PASS $Plugin (disk-full during append and commit, recovery, retry and three time zones)"
+
+foreach ($fault in 'read','seek') {
+    $data = New-Object Wcx+OpenData
+    $data.archive = $packed
+    if ($fault -eq 'read') {$env:ZPAQ_TEST_READ_FAILURE='archive'} else {$env:ZPAQ_TEST_SEEK_FAILURE='1'}
+    try {$handle=[Wcx]::OpenArchiveW([ref]$data)}
+    finally {Remove-Item Env:ZPAQ_TEST_READ_FAILURE,Env:ZPAQ_TEST_SEEK_FAILURE -ErrorAction SilentlyContinue}
+    if ($handle -ne [IntPtr]::Zero -or $data.result -ne 18) {throw "Archive $fault error not propagated: $($data.result)"}
+}
+$dst=New-Item -ItemType Directory output-failure
+$env:ZPAQ_TEST_WRITE_FAILURE='data'
+try {
+    try { Extract-Wcx $packed $dst.FullName; throw 'Missing output failure' }
+    catch {if ($_.Exception.Message -ne 'Close failed 19') {throw}}
+} finally {Remove-Item Env:ZPAQ_TEST_WRITE_FAILURE}
+Extract-Wcx $packed $dst.FullName
+foreach ($name in $names) {if ((Get-FileHash (Join-Path $dst $name)).Hash -ne (Get-FileHash $name).Hash) {throw 'Retry after output failure mismatch'}}
+Write-Output 'PASS archive read/seek and extraction write errors with retry'

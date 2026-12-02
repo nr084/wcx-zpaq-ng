@@ -27,13 +27,13 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,4
- PRODUCTVERSION 2,0,0,4
+ FILEVERSION 2,0,0,0
+ PRODUCTVERSION 2,0,0,0
  FILEFLAGSMASK 0x17L
 #ifdef _DEBUG
  FILEFLAGS 0x1L
 #else
- FILEFLAGS 0x2L
+ FILEFLAGS 0x0L
 #endif
  FILEOS 0x40004L
  FILETYPE 0x2L
@@ -44,12 +44,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "ZPAQ file archiver plug-in for Total Commander - based on zpaq 7.07"
-            VALUE "FileVersion", "2.00 beta 4"
+            VALUE "FileVersion", "2.00"
             VALUE "InternalName", "ZPAQ"
             VALUE "LegalCopyright", "© 2026-12-02 nr084; © 2015-17 milo1012"
             VALUE "OriginalFilename", "zpaq.wcx"
             VALUE "ProductName", "ZPAQ-ng for Total Commander"
-            VALUE "ProductVersion", "2.00 beta 4"
+            VALUE "ProductVersion", "2.00"
         END
     END
     BLOCK "VarFileInfo"
@@ -141,6 +141,26 @@ END
 
 /////////////////////////////////////////////////////////////////////////////
 //
+IDD_ABOUT DIALOGEX 0, 0, 258, 172
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "About ZPAQ-ng"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "ZPAQ-ng", IDC_ABOUT_TITLE, 15, 9, 146, 23
+    RTEXT "2.00", IDC_ABOUT_VERSION, 176, 12, 67, 16
+    LTEXT "Total Commander", -1, 16, 36, 112, 12
+    RTEXT "© nr084", -1, 157, 36, 86, 12
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 16, 54, 227, 1
+    LTEXT "Build", IDC_BUILD_LABEL, 16, 66, 57, 12
+    LTEXT "", IDC_BUILD_INFO, 79, 66, 165, 12
+    LTEXT "Original WCX", IDC_WCX_LABEL, 16, 87, 60, 12
+    LTEXT "Michael Loster (milo1012)", -1, 79, 87, 165, 12
+    LTEXT "ZPAQ 7.07", -1, 16, 105, 57, 12
+    LTEXT "Matt Mahoney", -1, 79, 105, 165, 12
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 16, 129, 227, 1
+    PUSHBUTTON "GitHub", IDC_HOMEPAGE, 16, 143, 59, 17
+    DEFPUSHBUTTON "OK", IDOK, 193, 143, 50, 17
+END
 // DESIGNINFO
 //
 

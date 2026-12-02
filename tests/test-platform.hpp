@@ -23,13 +23,22 @@ inline BOOL test_read_file(HANDLE file, LPVOID buf, DWORD count, LPDWORD read, L
     wchar_t mode[16], path[1024];
     if (GetEnvironmentVariableW(L"ZPAQ_TEST_READ_FAILURE", mode, 16)) {
         const DWORD length = GetFinalPathNameByHandleW(file,path,1024,0);
-        if (length >= 8 && length < 1024 && !_wcsicmp(path+length-8,L"\\new.bin")) {
+        if (length < 1024 && ((length >= 8 && !_wcsicmp(path+length-8,L"\\new.bin")) || (!wcscmp(mode,L"archive") && length >= 5 && !_wcsicmp(path+length-5,L".zpaq")))) {
             *read = 0;
             SetLastError(ERROR_READ_FAULT);
             return FALSE;
         }
     }
     return ReadFile(file,buf,count,read,overlap);
+}
+
+inline BOOL test_seek(HANDLE file, LARGE_INTEGER move, PLARGE_INTEGER position, DWORD method) {
+    wchar_t value[16];
+    if (method == FILE_END && GetEnvironmentVariableW(L"ZPAQ_TEST_SEEK_FAILURE",value,16)) {
+        SetLastError(ERROR_SEEK);
+        return FALSE;
+    }
+    return SetFilePointerEx(file,move,position,method);
 }
 
 inline int test_message(HWND parent, LPCWSTR text, LPCWSTR caption, UINT type) {
@@ -49,6 +58,7 @@ inline BOOL test_local_time(const TIME_ZONE_INFORMATION* zone, const SYSTEMTIME*
     return SystemTimeToTzSpecificLocalTime(zone,utc,local);
 }
 
+#define SetFilePointerEx test_seek
 #define ReadFile test_read_file
 #define WriteFile test_write_file
 #define MessageBoxW test_message

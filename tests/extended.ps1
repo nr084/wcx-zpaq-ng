@@ -6,9 +6,12 @@ if ($LargeFile) {
         $stream.Position = [long]4294967296
         $stream.WriteByte(84)
     } finally { $stream.Dispose() }
+    [Wcx]::processedBytes=0
+    [Wcx]::byteUpdates=0
     $archive = Join-Path $work 'large.zpaq'
     $result = [Wcx]::PackFilesW($archive,$null,$work.FullName,($names[0]+[char]0+[char]0),2)
     if ($result) { throw "Pack >4 GiB failed $result" }
+    if ([Wcx]::processedBytes -ne 4294967297 -or [Wcx]::byteUpdates -lt 3) {throw "Large packing progress mismatch: $([Wcx]::processedBytes)"}
     & $Cli x $archive -to restored -threads 1
     if ($LASTEXITCODE -or (Get-Item restored/sparse.bin).Length -ne 4294967297 -or
         (Get-FileHash restored/sparse.bin).Hash -ne (Get-FileHash sparse.bin).Hash) { throw 'Large-file mismatch' }
@@ -24,7 +27,10 @@ if ($LargeFile) {
             [Runtime.InteropServices.Marshal]::ReadInt32($header,4112) -ne 1) {throw 'Incorrect high/low WCX size fields'}
     } finally {[Runtime.InteropServices.Marshal]::FreeHGlobal($header);[void][Wcx]::CloseArchive($handle)}
     $dst = New-Item -ItemType Directory large-restored
+    [Wcx]::processedBytes=0
+    [Wcx]::byteUpdates=0
     Extract-Wcx $data.archive $dst.FullName
+    if ([Wcx]::processedBytes -ne 4294967297 -or [Wcx]::byteUpdates -lt 3) {throw "Large extraction progress mismatch: $([Wcx]::processedBytes)"}
     if ((Get-FileHash large-restored/sparse.bin).Hash -ne (Get-FileHash sparse.bin).Hash) {throw 'Reverse large-file hash mismatch'}
     Write-Output "PASS $Plugin >4 GiB in both directions, including high and low WCX size fields"
     return
@@ -72,6 +78,21 @@ $dialog = [Wcx]::EnterTestPassword($secret)
 $result = [Wcx]::PackFilesW($encrypted,$null,$work.FullName,('one.txt'+[char]0+[char]0),6)
 $dialog.Wait()
 if ($result) { throw "Encrypted pack failed $result" }
+foreach ($operation in 'open','append','create') {
+    $dialog = [Wcx]::EnterTestPassword([System.Management.Automation.Language.NullString]::Value)
+    if ($operation -eq 'open') {
+        $data = New-Object Wcx+OpenData
+        $data.archive = $encrypted
+        $handle = [Wcx]::OpenArchiveW([ref]$data)
+        $result = $data.result
+        if ($handle -ne [IntPtr]::Zero) {throw 'Canceled encrypted archive was opened'}
+    } else {
+        $target = if ($operation -eq 'append') {$encrypted} else {Join-Path $work 'canceled.zpaq'}
+        $result = [Wcx]::PackFilesW($target,$null,$work.FullName,('one.txt'+[char]0+[char]0),6)
+    }
+    $dialog.Wait()
+    if ($result -ne 21) {throw "Password cancellation for $operation returned $result"}
+}
 & $Cli x $encrypted -key wrong-password -to wrong-password-output -threads 1
 if (!$LASTEXITCODE -or (Test-Path wrong-password-output/one.txt)) { throw 'Wrong password accepted' }
 & $Cli x $encrypted -key $secret -to decrypted -threads 1

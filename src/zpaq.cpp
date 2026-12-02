@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.00 beta 4 - 2026-12-02
+ZPAQ-ng 2.00 - 2026-12-02
 
 */
 
@@ -110,6 +110,8 @@ Possible options:
 //#define WINVER 0x0400
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
+#include "build_info.h"
 #include <io.h>
 
 #ifdef _MSC_VER  // use local file, due to missing C99 data types in older MSVC versions
@@ -1259,6 +1261,7 @@ protected:
 
 
 // File types accepting UTF-8 filenames
+struct ArchiveIOError : std::runtime_error { using std::runtime_error::runtime_error; };
 class InputFile: public File, public libzpaq::Reader {
 	HANDLE in;  // input file handle
 	DWORD n;    // buffer size
@@ -1272,7 +1275,8 @@ public:
 		assert(in==INVALID_HANDLE_VALUE);
 		n=ptr=0;
 		std::wstring w=utow(filename, true);
-		in=CreateFile(w.c_str(), GENERIC_READ,
+		read_error = ERROR_SUCCESS;
+	in=CreateFile(w.c_str(), GENERIC_READ,
 			FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, NULL,
 			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 		aes=a;
@@ -1314,16 +1318,16 @@ public:
 			whence=FILE_BEGIN;
 			pos+=tell();
 		}
-		LONG offhigh=pos>>32;
-		SetFilePointer(in, pos, &offhigh, whence);
+		LARGE_INTEGER distance; distance.QuadPart = pos;
+		if (!SetFilePointerEx(in, distance, nullptr, whence)) throw ArchiveIOError("input seek failed");
 		n=ptr=0;
 	}
 	
 	// get file pointer
 	int64_t tell() const {
-		LONG offhigh=0;
-		DWORD r=SetFilePointer(in, 0, &offhigh, FILE_CURRENT);
-		return (int64_t(offhigh)<<32)+r+ptr-n;
+		LARGE_INTEGER zero = {}, position;
+		if (!SetFilePointerEx(in, zero, &position, FILE_CURRENT)) throw ArchiveIOError("file position unavailable");
+		return position.QuadPart+ptr-n;
 	}
 	
 	// Close handle if open
@@ -1368,11 +1372,10 @@ public:
 			out=CreateFile(filename.c_str(), GENERIC_READ | GENERIC_WRITE,
 				0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		}
-		LONG hi=0;
+		LARGE_INTEGER zero = {};
 		aes=a;
 		eoff=e;
-		if (isopen())
-			SetFilePointer(out, 0, &hi, FILE_END);
+		if (isopen() && !SetFilePointerEx(out, zero, nullptr, FILE_END)) { CloseHandle(out); out=INVALID_HANDLE_VALUE; }
 		return isopen();
 	}
 	
@@ -1432,9 +1435,9 @@ public:
 	
 	// get file pointer
 	int64_t tell() const {
-		LONG offhigh=0;
-		DWORD r=SetFilePointer(out, 0, &offhigh, FILE_CURRENT);
-		return (int64_t(offhigh)<<32)+r+ptr;
+		LARGE_INTEGER zero = {}, position;
+		if (!SetFilePointerEx(out, zero, &position, FILE_CURRENT)) throw ArchiveIOError("file position unavailable");
+		return position.QuadPart+ptr;
 	}
 	
 	// Truncate file and move file pointer to end
@@ -1469,7 +1472,11 @@ public:
 			filename=L"";
 		}
 	}
-	~OutputFile() {close();}
+	void finish(int64_t date=0, int64_t attr=0) {
+        if (isopen()) flush();
+        close(date, attr);
+    }
+    ~OutputFile() {close();}
 };
 
 
@@ -1546,7 +1553,10 @@ public:
 	Archive(): aes(0), fi(0), off(0), mode(0) {}
 	
 	// Destructor
-	~Archive() {close();}
+	~Archive() {
+        try { close(); }
+        catch (...) { delete aes; } // Member destructors still close both file handles.
+    }
 	
 	// Open filename for read and write. If filename contains wildards * or ?
 	// then replace * with part number 1, 2, 3... or ? with single digits
@@ -1579,6 +1589,7 @@ public:
 		if (!in.isopen())
 			return 0;
 		n=in.read(buf, n);
+		if (in.read_error) throw ArchiveIOError("archive read failed");
 		seek(n, SEEK_CUR);
 		return n;
 	}
@@ -1596,7 +1607,9 @@ public:
 				error("cannot read next archive part");
 		}
 		++off;
-		return in.get();
+		const int byte = in.get();
+		if (in.read_error) throw ArchiveIOError("archive read failed");
+		return byte;
 	}
 	
 	// Write one byte
@@ -1714,7 +1727,7 @@ bool Archive::open(const char* filename, const char* password, int mode_, int64_
 					//printUTF8(files.back().fn.c_str());
 					//printf(" deleted.\n");
 					next=files.back().fn.c_str();
-					delete_file(files.back().fn.c_str());
+					if (!delete_file(files.back().fn.c_str())) error("could not remove obsolete archive volume");
 				}
 				files.pop_back();
 			}
@@ -1764,7 +1777,7 @@ bool Archive::open(const char* filename, const char* password, int mode_, int64_
 		if (mode=='w') {
 			out.write(slt, 32);
 			files[fi].end=out.tell();  // 32
-			out.close();
+			out.finish();
 		}
 		else
 			files[fi].end=32;
@@ -2384,7 +2397,8 @@ typedef struct _PROGRESSdat {
 
 
 typedef struct _WRAPPERdata {
-	bool source_read_error = false;
+	volatile LONG extraction_error = 0;
+    bool source_read_error = false;
     bool finalizing = false;
 	const int thread_count = U_THREADS;
 	const int compression_level = U_CLEVEL;
@@ -2431,6 +2445,7 @@ typedef struct _WRAPPERdata {
 	// variables for for progress dialog (either direcly from queue, or from "cache" if refresh)
 	int canceled;
 	int percentage;
+	int64_t reported_bytes = 0;
 	std::wstring last_display;
 	std::wstring last_method;
 	// 
@@ -2568,7 +2583,13 @@ typedef struct _WRAPPERdata {
 			if(cancel)
 				show_abort();
 			else {
-				cancel = progress_proc(const_cast<wchar_t*>(last_display.c_str()), percentage) == 0;
+				while (reported_bytes < td && !cancel) {
+                    const int bytes = static_cast<int>(std::min<int64_t>(td - reported_bytes, INT_MAX));
+                    reported_bytes += bytes;
+                    cancel = progress_proc(nullptr, bytes) == 0;
+                }
+                if (!cancel)
+                    cancel = progress_proc(const_cast<wchar_t*>(last_display.c_str()), percentage) == 0;
 				if(cancel)
 					gs_cancel(1, false); // increment counter
 			}
@@ -2738,6 +2759,7 @@ public:
 			i = _vsnprintf(msg_b, msg_b_size - 1, format, argptr);
 			error_string.append(msg_b, ((i == -1) ? (msg_b_size - 1) : i));
 		}
+		va_end(argptr);
 		LeaveCriticalSection(&_csErrcollect);
 	}
 	
@@ -3253,7 +3275,8 @@ int64_t Jidac::read_archive(int *errors, const char* arc) {
 				}  // end while findBlock
 			done=true;
 		}  // end try
-		catch (std::exception& e) {
+		catch (const ArchiveIOError&) { throw; }
+	catch (std::exception& e) {
 			in.seek(-d.buffered(), SEEK_CUR);
 			__printf(false, "Skipping block at %1.0f: %s\n", double(block_offset), e.what());
 			if (errors)
@@ -3693,6 +3716,9 @@ struct WriterPair: public libzpaq::Writer {
 };
 
 int Jidac::add_bg() {
+	wdat->reported_bytes = 0;
+	if (wdat->commit_requested) CloseHandle(wdat->commit_requested);
+	if (wdat->commit_allowed) CloseHandle(wdat->commit_allowed);
 	wdat->commit_requested = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	wdat->commit_allowed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	if (!wdat->commit_requested || !wdat->commit_allowed)
@@ -4542,6 +4568,7 @@ struct ExtractJob {         // list of jobs
 // Decompress blocks in a job until none are READY
 ThreadReturn WINAPI decompressThread(void* arg) {
 	ExtractJob& job=*(ExtractJob*)arg;
+    try {
 	int jobNumber=0;
 	Archive in;
 	
@@ -4665,7 +4692,12 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 			in.close();
 			return 0;
 		}
-		// Other errors: assume bad input
+		catch (const ArchiveIOError& e) {
+            InterlockedExchange(&wdat->extraction_error, E_EREAD);
+            job.jd.__printf(false, "%s\n", e.what());
+            return 1;
+        }
+        // Other errors: assume bad input
 		catch (std::exception& e) {
 			lock(job.mutex);
 			job.jd.__printf(false, "Job %d: skipping [%u..%u] at %1.0f: %s\n",
@@ -4677,6 +4709,7 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 		
 		// Write the files in dt that point to this block
 		lock(job.write_mutex);
+        try {
 		for (unsigned ip=0; ip<b.files.size() && !canceled; ++ip) {
 			DTMap::iterator p=b.files[ip];
 			if (p->second.date==0 || p->second.data<0
@@ -4699,7 +4732,7 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 						assert(job.lastdt!=job.jd.dt.end());
 						assert(job.lastdt->second.date);
 						assert(job.lastdt->second.data<size(job.lastdt->second.ptr));
-						job.outf.close();
+						job.outf.finish();
 					}
 					job.lastdt=job.jd.dt.end();
 				}
@@ -4785,7 +4818,7 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 							job.jd.__printf(false, "%s: %s\n%s\n", p->second.fullpath->c_str(), (*languagemap)[1201].second.c_str(), e.what());
 						// no need for in.close() and job.outf.close()
 						// (destructor call when leaving the function)
-						return 1;
+						throw;
 					}
 					
 				}
@@ -4817,7 +4850,7 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 					if (!job.jd.dotest) {
 						if(!canceled)
 							job.outf.truncate(sz);
-						job.outf.close(p->second.date, p->second.attr);
+						job.outf.finish(p->second.date, p->second.attr);
 					}
 					job.lastdt=job.jd.dt.end();
 				}
@@ -4825,16 +4858,26 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 		} // end for ip
 		
 		// Last file
-		release(job.write_mutex);
+		} catch (const std::exception& e) {
+            InterlockedExchange(&job.jd.wdat->extraction_error, E_EWRITE); job.jd.__printf(false, "Extraction write failed: %s\n", e.what());
+            release(job.write_mutex);
+            return 1;
+        }
+        release(job.write_mutex);
 	} // end while true
 	
 	// Last block
 	in.close();
 	return 0;
+    } catch (const std::exception& e) {
+        job.jd.__printf(false, "Extraction failed: %s\n", e.what());
+        return 1;
+    }
 }
 
 ThreadReturn WINAPI decompress_stream(void* arg) {
 	ExtractJob& job=*(ExtractJob*)arg;
+    try {
 	
 	WRAPPERdata* wdat = job.jd.wdat;
 	bool canceled = false;
@@ -4875,7 +4918,7 @@ ThreadReturn WINAPI decompress_stream(void* arg) {
 									break;
 							}
 							if (k<b.files.size()) {  // found new file
-								outf.close();
+								outf.finish();
 								//string outname=rename(b.files[k]->first);
 								dtptr=b.files[k];
 								lock(job.mutex);
@@ -4886,7 +4929,8 @@ ThreadReturn WINAPI decompress_stream(void* arg) {
 									check_cancel(canceled, b.files[k]->second.display, 0, 0, wdat);
 									curr_file = b.files[k]->second.fullpath;
 								}
-								if (!job.jd.dotest) {
+                                release(job.mutex);
+                                if (!job.jd.dotest) {
 									//makepath(outname);
 									makepath(*b.files[k]->second.fullpath);
 									//outf.open(outname.c_str());
@@ -4897,10 +4941,9 @@ ThreadReturn WINAPI decompress_stream(void* arg) {
 									else
 										outf.truncate();
 								}
-								release(job.mutex);
 							}
 							else {  // end of file
-								outf.close();
+								outf.finish();
 								dtptr=job.jd.dt.end();
 							}
 						}
@@ -4935,15 +4978,20 @@ ThreadReturn WINAPI decompress_stream(void* arg) {
 				}
 			}
 		}
-		outf.close();
+		try { outf.finish(); } catch (const std::exception& e) { InterlockedExchange(&job.jd.wdat->extraction_error, E_EWRITE); job.jd.__printf(false, "Extraction write failed: %s\n", e.what()); return 1; }
 	}
 	return 0;
+    } catch (const std::exception& e) {
+        job.jd.__printf(false, "Extraction failed: %s\n", e.what());
+        return 1;
+    }
 }
 
 // Extract files from archive. If force is true then overwrite
 // existing files and set the dates and attributes of exising directories.
 // Otherwise create only new files and directories. Return 1 if error else 0.
 int Jidac::extract() {
+	wdat->reported_bytes = 0;
 	//if (!read_archive())
 		//error("archive not found");
 	
@@ -6150,6 +6198,45 @@ void on_ttnotify(LPARAM lParam) {
 }
 
 
+INT_PTR CALLBACK AboutDialogProc(HWND window, UINT message, WPARAM command, LPARAM) {
+    if (message == WM_INITDIALOG) {
+        LOGFONTW font = {};
+        HFONT base = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
+        if (GetObjectW(base, sizeof(font), &font)) {
+            font.lfWeight = FW_SEMIBOLD;
+            font.lfHeight = MulDiv(font.lfHeight, 18, 9);
+            HFONT heading = CreateFontIndirectW(&font);
+            if (heading) {
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(heading));
+                SendDlgItemMessageW(window, IDC_ABOUT_TITLE, WM_SETFONT, reinterpret_cast<WPARAM>(heading), FALSE);
+            }
+        }
+        const bool russian = (*languagemap)[LANG_ID_MARK].first == L"Russian";
+        if (russian) {
+            SetDlgItemTextW(window, IDC_BUILD_LABEL, L"\u0421\u0431\u043e\u0440\u043a\u0430");
+            SetDlgItemTextW(window, IDC_WCX_LABEL, L"\u0410\u0432\u0442\u043e\u0440 WCX");
+        }
+        SetWindowTextW(window, russian ? L"\u041e \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0435" : L"About ZPAQ-ng");
+        SetDlgItemTextW(window, IDC_BUILD_INFO, L"Clang " ZPAQ_CLANG_VERSION L"   /   " ZPAQ_BUILD_DATE
+#ifdef _WIN64
+            L"   /   x64"
+#else
+            L"   /   x86"
+#endif
+        );
+        return TRUE;
+    }
+    if (message == WM_NCDESTROY) DeleteObject(reinterpret_cast<HFONT>(GetWindowLongPtrW(window, GWLP_USERDATA)));
+    if (message == WM_COMMAND) {
+        if (LOWORD(command) == IDC_HOMEPAGE) {
+            ShellExecuteW(window,L"open",L"https://github.com/nr084/wcx-zpaq-ng",nullptr,nullptr,SW_SHOWNORMAL);
+            return TRUE;
+        }
+        if (LOWORD(command)==IDOK || LOWORD(command)==IDCANCEL) { EndDialog(window,0); return TRUE; }
+    }
+    return FALSE;
+}
+
 INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam) {
 	static HANDLE hBrush;
 	static char mem_status1 = 0;
@@ -6181,7 +6268,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
 			// Dialog title
-			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 4  \u00A9 2026-12-02 nr084").c_str());
+			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00  \u00A9 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 			std::wstringstream wss;
 			int ncpu = numberOfProcessors();
@@ -6355,7 +6442,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			break;
 		case WM_COMMAND:
             if (LOWORD(wParam) == IDC_ABOUT_ZPAQ) {
-                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 4\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+                DialogBoxW(g_hInstance, MAKEINTRESOURCEW(IDD_ABOUT), hDlg, AboutDialogProc);
                 return TRUE;
             }
 			// do a memcheck whenever the comp.level, block size or thread number changed
@@ -6701,15 +6788,14 @@ INT_PTR CALLBACK PwDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
 					}
 					wchar_t* buffer2 = buffer + length1 + 1;
 					
-					pw_str->clear();
-					
 					buffer[length1] = 0;
 					buffer2[length2] = 0;
 					SendDlgItemMessage(hDlg, IDC_PWEDIT1, WM_GETTEXT, (WPARAM)length1+1, (LPARAM)buffer);
 					SendDlgItemMessage(hDlg, IDC_PWEDIT2, WM_GETTEXT, (WPARAM)length2+1, (LPARAM)buffer2);
 					if(is_pack && memcmp(buffer, buffer2, length1 * sizeof(wchar_t))) {
 						MessageBox(hDlg, (*languagemap)[131].first.c_str(), L"ZPAQ", MB_OK|MB_ICONWARNING);
-						delete[] buffer;
+						SecureZeroMemory(buffer, (length1 + length2 + 2) * sizeof(wchar_t));
+                        delete[] buffer;
 						return TRUE;
 					}
 					
@@ -6718,6 +6804,7 @@ INT_PTR CALLBACK PwDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
 					while(res != BST_CHECKED && radio <= (RADIO_pwoem))
 						res = SendDlgItemMessage(hDlg, radio++, BM_GETCHECK, (WPARAM)0, (LPARAM)0);
 					radio -= RADIO_pwu8 + 1;
+					pw_str->clear();
 					wstr2str(buffer, static_cast<size_t>(length1), *pw_str, (radio != 0), (radio == 2));
 					
 					// clear sensible data
@@ -6738,7 +6825,7 @@ INT_PTR CALLBACK PwDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
 					string* pw_str = reinterpret_cast<string*>(GetWindowLongPtr(hDlg, GWLP_USERDATA));
 					// clear it to signal a missing password input when dialog closes
 					pw_str->clear();
-					EndDialog(hDlg, 0);
+					EndDialog(hDlg, IDCANCEL);
 					return TRUE;
 			}
 			break;
@@ -6926,12 +7013,9 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 		}
 		
 		// important
-		delete wrapper;
-		
-		if(!errorcode)
-			return 0;
-		else
-			return E_ECREATE;
+		const int io_error = wrapper->wrapperdata->extraction_error;
+        delete wrapper;
+        return io_error ? io_error : (errorcode ? E_ECREATE : 0);
 	}
 	delete wrapper;
 	return 0;
@@ -7063,7 +7147,7 @@ wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
 		// important to set thw to NULL for OpenArchive
 		// -> signal to set index to dt's begining
 		errorcode = wrapper->jidac->__list(s.c_str(), NULL);
-	} catch (std::exception& e) {
+	} catch (const ArchiveIOError&) { delete wrapper; ArchiveData->OpenResult=E_EREAD; return nullptr; } catch (std::exception& e) {
 		string estr = e.what();
 		str2wstr(estr.data(), estr.length(), wes, false);
 		if(strstr(e.what(), PW_ERROR)) {
@@ -7098,6 +7182,7 @@ wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
 				append_arc_w_name(pw, ws, false);
 				WORD id = IDD_PWDIALOG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
 				nResult = DialogBoxParam(g_hInstance, MAKEINTRESOURCE(id), NULL, (DLGPROC)PwDialogProc, (LPARAM)&pw);
+            if (nResult == IDCANCEL) { delete wrapper; ArchiveData->OpenResult=E_EABORTED; return nullptr; }
 			}
 			if(cached || (!nResult && pw.length())) {
 				wrapper->jidac->__pw(&pw, cached, &hash_cached);
@@ -7105,7 +7190,7 @@ wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
 				wes.clear();
 				try {
 					errorcode = wrapper->jidac->__list(s.c_str(), NULL);
-				} catch (std::exception& e) {
+				} catch (const ArchiveIOError&) { delete wrapper; ArchiveData->OpenResult=E_EREAD; return nullptr; } catch (std::exception& e) {
 					string estr = e.what();
 					str2wstr(estr.data(), estr.length(), wes, false);
 					wes += L"\n";
@@ -7286,6 +7371,7 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 					append_arc_w_name(pw, fullpath_w, false);
 					WORD id = IDD_PWDIALOG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
 					nResult = DialogBoxParam(g_hInstance, MAKEINTRESOURCE(id), NULL, (DLGPROC)PwDialogProc, (LPARAM)&pw);
+            if (nResult == IDCANCEL) { delete wrapper_tmp; delete wrapper; return E_EABORTED; }
 				}
 				if(cached || (!nResult && pw.length())) {
 					wrapper_tmp->jidac->__pw(&pw, cached, &hash_cached);
@@ -7519,6 +7605,7 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 		INT_PTR nResult;
 		WORD id = IDD_PWDIALOG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
 		nResult = DialogBoxParam(g_hInstance, MAKEINTRESOURCE(id), NULL, (DLGPROC)PwDialogProc, (LPARAM)&pw);
+            if (nResult == IDCANCEL) { delete wrapper; return E_EABORTED; }
 		if(!nResult) {
 			if(!pw.length()) {
 				/*if(MessageBox(NULL, L"Password empty?", L"", MB_YESNO|MB_ICONWARNING) != IDYES) {
@@ -7624,6 +7711,7 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 				append_arc_w_name(pw, fullpath_w, false);
 				WORD id = IDD_PWDIALOG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
 				nResult = DialogBoxParam(g_hInstance, MAKEINTRESOURCE(id), NULL, (DLGPROC)PwDialogProc, (LPARAM)&pw);
+            if (nResult == IDCANCEL) { delete wrapper; return E_EABORTED; }
 			}
 			if(cached || (!nResult && pw.length())) {
 				wrapper->jidac->__pw(&pw, cached, &hash_cached);
@@ -7934,10 +8022,8 @@ wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* D
 		}
 		
 		
-		if(!errorcode)
-			return 0;
-		else
-			return E_ECREATE;
+		if (wdat.extraction_error) return wdat.extraction_error;
+		return errorcode ? E_ECREATE : 0;
 		
 	}
 	
