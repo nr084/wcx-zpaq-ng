@@ -31,21 +31,6 @@ The plugin and the original zpaq 7.15 CLI took turns creating, updating and extr
 
 WCX operations run in the foreground in this beta. Compression within a single operation can use multiple worker threads.
 
-## Planned improvements
-
-Data integrity takes priority. Each item has a concrete acceptance test.
-
-| Priority | Improvement | Acceptance test |
-| --- | --- | --- |
-| 1 · Integrity | Handle cancellation and insufficient disk space during an append | Interrupt writes at several stages. Open the last committed snapshot with the original zpaq and verify its file hashes. |
-| 2 · Background work | Give each operation its own settings, progress callback and cancellation state | Pack and extract concurrently. Cancel one operation and verify the other reports its own progress and finishes correctly. |
-| 3 · Compatibility | Extend CLI interoperability tests to large, encrypted and multipart archives | Test a file larger than 4 GiB, an incorrect password, a missing volume and retry after restoring it on both architectures. |
-| 4 · Names and profiles | Use Unicode for INI access and extend long-path coverage | Load an existing profile from a directory outside the system code page. Verify saved settings and the exact extracted filename. |
-| 5 · History | Make the selected snapshot and the effect of an append clear | Locate a file by revision date, recover its content before replacement and distinguish a deletion record from physical erasure. |
-| 6 · Settings | Group frequent actions and improve keyboard navigation | Check tab order, labels and button access in Russian and English at Windows display scales from 100% to 200%. |
-| 7 · Progress and errors | Distinguish enumeration, data writes and finalization | On cancellation, read failure or disk exhaustion, identify the stage, affected file and status of the last snapshot. |
-| 8 · Performance | Select compiler optimization and worker count from measurements | Measure packing time, extraction time, peak memory and archive size separately for documents, binaries and incremental updates. |
-
 ## Building
 
 Run `.\build.ps1` in PowerShell on x64 Windows. The build requires internet access, curl, tar and 7-Zip. Before each build the script retrieves the latest stable LLVM release and checks the actual `clang++` version. The installer ZIP is written to `dist`.
