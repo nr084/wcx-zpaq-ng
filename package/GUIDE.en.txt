@@ -1,4 +1,4 @@
-ZPAQ-ng 2.10 for Total Commander
+ZPAQ-ng 2.11 for Total Commander
 User guide | 2 December 2026
 
 Install and create your first archive
@@ -98,3 +98,7 @@ and English user guides include the release history.
 
 2.10 - updated the classic engine to ZPAQ 7.15.
 When packing, select ZPAQ 7.15 (default) or zpaqfranz 66.1. Only zpaqfranz offers method 6 (m4.5) with additional contexts. Levels 0-5 are available with both encoders. Both modes use the same ZPAQ decoder and support appending to archives.
+
+2.11 - If a packing worker cannot start, the plugin joins the workers already running. The encoder and method are saved together. The method 6 tooltip appears only for zpaqfranz. All five language sections have been completed.
+If the final write cannot be confirmed, reopen the archive and check the latest snapshot before retrying. Memory estimates apply to one operation; concurrent jobs need additional memory.
+On 8 MiB of synthetic records (4 MiB blocks, x64, one worker), process private memory increased by about 68 MiB for method 4, 69 MiB for method 6 and 178 MiB for method 5. Other inputs and block sizes can give different results.

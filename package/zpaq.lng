@@ -1,9 +1,22 @@
-﻿;zpaq language file - should always be UTF-8!
+;zpaq language file - should always be UTF-8!
 
 ;FontSize can be set to between 8 and 11
 ; you may edit the default language
 ; you may use any characters in the section names
 [(default)]
+1004=Finalizing snapshot
+1005=Writing archive data
+1006=Collecting files
+1061=Source read failed. The new snapshot was not committed.
+1062=Archive update failed before the new snapshot was committed.
+1063=Could not confirm the final write. Reopen the archive to check its latest complete snapshot.
+5016=Method 6 (zpaqfranz m4.5): extends method 4 with extra contexts for structured data; may compress better at the cost of speed.
+5400=Encoder
+5401=Build
+5402=Original WCX
+5403=About ZPAQ-ng
+5404=ZPAQ-ng: cannot save profile
+5405=Reopen settings when the current operation finishes.
 FontSize=8
 10=OK
 20=Cancel
@@ -105,7 +118,7 @@ FontSize=8
 1305=invalid name
 1306=network name no longer available
 1307=Windows error
-5000=Deduplication additionally requires:\n1 MB per GB of deduplicated but uncompressed archive data for archive updates,\n0.5 MB per GB to extract
+5000=Estimate for one operation. Concurrent jobs need additional memory.\nDeduplication additionally requires:\n1 MB per GB of deduplicated but uncompressed archive data for archive updates,\n0.5 MB per GB to extract
 5001=Method 0: No compression\nMethod 1: LZ77 - very fast decompression\nMethod 2: LZ77 (more complex search) - very fast decompression\nMethod 3: LZ77+context model or BWT - only slightly asymmetric compression\nMethod 4: LZ77+context model, BWT or context model - symmetric compression\nMethod 5: Pure context model and tries to compress supposed uncompressible data - symmetric compression
 5002=Larger block sizes trade compression efficiency for memory usage and speed (and worse parallelization when using multiple threads),\nsmaller sizes may greatly improve response time for the progress dialog and may allow reasonably fast text search in archives.
 5003=When enabled, force a file content check if an existing file in the archive\nhas identical attributes; when disabled, always skip the file in such case.
@@ -124,6 +137,20 @@ FontSize=8
 5100=It is recommended to use only ONE thread for 32-bit TC.
 
 [Deutsch]
+1004=Snapshot abschließen
+1005=Archivdaten schreiben
+1006=Dateien erfassen
+1040=Den vollständigen Archivstand der gewählten Version einschließlich der aus früheren Versionen übernommenen Dateien entpacken?
+1061=Lesefehler in der Quelldatei. Der neue Snapshot wurde nicht übernommen.
+1062=Die Aktualisierung ist vor dem Abschluss des Snapshots fehlgeschlagen.
+1063=Der letzte Schreibvorgang konnte nicht bestätigt werden. Öffnen Sie das Archiv erneut und prüfen Sie den letzten vollständigen Snapshot.
+5016=Methode 6 (zpaqfranz m4.5): ergänzt Methode 4 um Kontexte für strukturierte Daten. Kann besser komprimieren, benötigt aber mehr Zeit.
+5400=Kodierer
+5401=Build
+5402=Original-WCX
+5403=Über ZPAQ-ng
+5404=ZPAQ-ng: Profil konnte nicht gespeichert werden
+5405=Öffnen Sie die Einstellungen nach Abschluss des laufenden Vorgangs erneut.
 FontSize=8
 10=OK
 20=Abbrechen
@@ -224,7 +251,7 @@ FontSize=8
 1305=Ungültiger Name
 1306=Netzwerk-Name nicht mehr verfügbar
 1307=Windows-Fehler
-5000=Deduplizierung benötigt zusätzlich:\n1 MB pro GB deduplizierter aber unkomprimierter Daten für Archiv-Aktualisierungen,\n0,5 MB pro GB zum Extrahieren
+5000=Schätzung für einen Vorgang. Parallele Aufträge benötigen zusätzlichen Speicher.\nDeduplizierung benötigt zusätzlich:\n1 MB pro GB deduplizierter aber unkomprimierter Daten für Archiv-Aktualisierungen,\n0,5 MB pro GB zum Extrahieren
 5001=Methode 0: Keine Kompression\nMethode 1: LZ77 - sehr schnelle Dekomprimierung\nMethode 2: LZ77 (komplexere Suche) - sehr schnelle Dekomprimierung\nMethode 3: LZ77+Context Model oder BWT - nur leicht asymmetrische Kompression\nMethode 4: LZ77+Context Model, BWT oder Context Model - symmetrische Kompression\nMethode 5: Reines Context Model und versucht vermeintlich unkomprimierbare Daten zu komprimieren - symmetrische Kompression
 5002=Größere Blöcke erhöhen die Kompressionseffizienz mit dem Nachteil eines erhöhten Speicher-Verbrauchs und geringerer\nGeschwindigkeit (und schlechterer Parallelisierung wenn mehrere Threads benutzt werden), geringere Größen können\ndie Reaktionszeit des Fortschrittsdialog stark verbessern und erlaubben eine eingermaßen schnelle Text-Suche in Archiven.
 5003=Erzwingt bei eingeschalteter Option einen Datei-Inhaltsvergleich, wenn eine im Archiv exisitierende Datei\ndie selben Attribute aufweist; bei ausgeschalteter Option wird die Datei in so einem Fall immer übersprungen.
@@ -243,6 +270,44 @@ FontSize=8
 5100=Es wird empfohlen, nur EINEN Thread für den 32-bit-TC zu benutzen.
 
 [SimpChinese]
+208=始终保存完整路径
+219=显示可自定义截止版本的目录
+260=历史版本
+261=解包
+270=允许提取某一版本的完整快照
+271=支持在归档中搜索内容
+312=物理核心数：
+1004=正在提交快照
+1005=正在写入归档数据
+1006=正在收集文件
+1040=提取所选版本的完整快照，包括从以前版本保留的文件？
+1061=读取源文件失败，新快照未提交。
+1062=归档更新在提交新快照前失败。
+1063=无法确认最后一次写入。请重新打开归档并检查最后一个完整快照。
+5000=此估算针对单项操作；并行任务需要额外内存。\n去重还需要额外内存：每更新 1 GB 已去重但未压缩的数据约需 1 MB，提取时约需 0.5 MB。
+5001=方法 0：不压缩\n方法 1：LZ77，解压很快\n方法 2：LZ77，搜索更深入，解压很快\n方法 3：LZ77 配合上下文模型或 BWT\n方法 4：根据数据选择 LZ77、BWT 或上下文模型\n方法 5：使用上下文模型，也尝试压缩难以压缩的数据
+5002=较大的数据块可能提高压缩率，但需要更多内存，也会限制并行处理。较小的数据块可使进度显示更及时，并加快内容搜索。
+5003=归档中已有同名文件且属性相同时，仍比较文件内容。关闭后跳过这些文件。
+5004=本次更新未选中的已有文件不会被标记为已删除。建议在同一归档的各次更新中保持此设置一致。
+5005=显示所有快照和旧版本文件。Total Commander 会缓存上一次打开的归档；请先打开其他归档，再查看更改。
+5006=必填：$Y 年、$M 月、$D 日、$h 时、$m 分、$s 秒。\n可选字段：%v 版本号、%a 新增文件数、%d 删除文件数、%b 压缩字节数、%k KB、%m MB、%g GB、%s 新增 NTFS 数据流数、%n 归档名（不含扩展名）。可在字母后指定最小字段宽度。
+5007=相关文件将集中显示在此目录中，不会同时列在版本子目录中。
+5008=启用“显示所有归档版本”后，可将文件打包到某个版本子目录，或直接指定目标，如 zpaq:c:\\myfile.zpaq/00000005。
+5009=启用后会尽快取消打包，不发布未完成的快照。未完成的数据在列出内容时被忽略，并在后续更新中覆盖。关闭后会先完成正在处理的文件，再写入有效快照。
+5010=始终保存完整路径时，忽略 TC 请求的路径结构。更新归档时无需每次使用同一基目录。
+5011=显示代表各个版本的占位文件。提取占位文件不会写入磁盘，只会记录下次打开归档时使用的版本。
+5012=仅选择整个版本目录时，询问是否还原该时刻的完整快照，包括从先前更新保留的文件和目录。
+5013=使用 AES-256 加密。
+5014=该目录合并显示此归档历次保存的所有文件和路径。
+5015=允许在 TC 的“查找文件”中搜索内容，并在“同步目录”中比较内容。文件很多、数据块较大或压缩级别较高时可能很慢。
+5016=方法 6（zpaqfranz m4.5）：在方法 4 的基础上为结构化数据增加上下文。可能提高压缩率，但压缩耗时也可能增加。
+5100=建议在 32 位 Total Commander 中只使用一个线程。
+5400=编码器
+5401=构建信息
+5402=原版 WCX
+5403=关于 ZPAQ-ng
+5404=ZPAQ-ng：无法保存配置
+5405=请在当前操作完成后重新打开设置。
 FontSize=8
 10=确定
 20=取消
@@ -338,6 +403,19 @@ FontSize=8
 1307=Windows 错误
 
 [Danish]
+1004=Afslutter øjebliksbilledet
+1005=Skriver arkivdata
+1006=Indsamler filer
+1061=Kildefilen kunne ikke læses. Det nye øjebliksbillede blev ikke gemt.
+1062=Opdateringen mislykkedes, før øjebliksbilledet blev færdigt.
+1063=Den sidste skrivning kunne ikke bekræftes. Åbn arkivet igen, og kontrollér det seneste komplette øjebliksbillede.
+5016=Metode 6 (zpaqfranz m4.5): udvider metode 4 med ekstra kontekster til strukturerede data. Kan give bedre komprimering, men tager længere tid.
+5400=Kodningsmotor
+5401=Kompilering
+5402=Oprindeligt WCX
+5403=Om ZPAQ-ng
+5404=ZPAQ-ng: profilen kunne ikke gemmes
+5405=Åbn indstillingerne igen, når den aktuelle handling er afsluttet.
 FontSize=8
 10=OK
 20=Annuller
@@ -439,7 +517,7 @@ FontSize=8
 1305=ukorrekt navn
 1306=netværksnavn ikke længere tilgængeligt
 1307=Windows-fejl
-5000=Deduplikering kræver yderligere:\n1 MB per GB af deduplikeret, men ukomprimerede arkivdata for arkivopdatering,\n0.5 MB per GB for at udpatkke
+5000=Skøn for én handling. Samtidige opgaver kræver ekstra hukommelse.\nDeduplikering kræver yderligere:\n1 MB per GB af deduplikeret, men ukomprimerede arkivdata for arkivopdatering,\n0.5 MB per GB for at udpatkke
 5001=Metode 0: Ingen Komprimering\nMethod 1: LZ77 - meget hurtig dekomprimering\nMethod 2: LZ77 (mere kompleks søgning) - meget hurtigt dekomprimering\nMethod 3: LZ77+sammenhængsmodel eller BWT - kun let asymmetrisk komprimering\nMethod 4: LZ77+sammenhængsmodel, BWT eller sammenhængsmodel - symmetrisk komprimering\nMethod 5: Ren sammenhængsmodel og forsøger at komprimere formodede ukomprimerbare data - symmetrisk kompression
 5002=Større blokstørrelser giver størrre komprimerings-effektivitet på bekostning af hukkommelsesforbrug og hastighed (og dårligere\nparallelisering ved brug af multiple tråde),\nMindre blokstørrelser kan stærkt forbedre responstiden for statusbarren og kan også give rimelig hurtig tekstsøgning i arkiverne.
 5003=Når aktiveret, gennemtving et check af filindholdet, hvis en eksisterende fil i arkivet\nhar identiske attributter; når dektiveret, spring altid over filen i sådan et tilfælde.
@@ -458,6 +536,13 @@ FontSize=8
 5100=Det anbefales kun at anvende EN tråd i 32-bit TC.
 
 [Russian]
+5016=Метод 6 (zpaqfranz m4.5): добавляет к методу 4 контексты для структурированных данных. Может сжимать плотнее, но медленнее.
+5400=Кодировщик
+5401=Сборка
+5402=Автор WCX
+5403=О программе
+5404=ZPAQ-ng: не удалось сохранить профиль
+5405=Откройте настройки после завершения текущей операции.
 1006=Сбор списка файлов
 1004=Завершение снимка
 1005=Запись данных архива
@@ -565,7 +650,7 @@ FontSize=8
 1305=недопустимое имя
 1306=сетевое имя больше не доступно
 1307=Ошибка Windows
-5000=Для дедупликации дополнительно требуется:\n1 Мб на Гб дедуплицированных, но несжатых данных для обновлений архива\n0,5 Мб на Гб для извлечения
+5000=Оценка для одной операции. Параллельным заданиям нужна дополнительная память.\nДля дедупликации дополнительно требуется:\n1 Мб на Гб дедуплицированных, но несжатых данных для обновлений архива\n0,5 Мб на Гб для извлечения
 5001=Метод 0: Без сжатия\nМетод 1: LZ77 - очень быстрая распаковка\nМетод 2: LZ77 (более сложный поиск) - очень быстрая распаковка\nМетод 3: LZ77+context model или BWT - только слегка асимметричное сжатие\nМетод 4: LZ77+context model, BWT или context model - симметричное сжатие\nМетод 5: Чистый context model и попытки сжать предположительно несжимаемые данные - симметричное сжатие
 5002=Большие размеры блока - это сделка между эффективностью использования памяти и скоростью\n(и хуже распараллеливание при использовании нескольких потоков),\nменьшие размеры могут значительно улучшить время отклика диалогового окна хода выполнения\nи могут позволит достаточно быстрый поиск текста в архивах.
 5003=Включает принудительную проверку существования в архиве файла с идентичными атрибутами;\nесли выключено, то файл будет пропущен.

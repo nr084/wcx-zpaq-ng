@@ -103,7 +103,17 @@ public static partial class Wcx {
     [DllImport("user32",CharSet=CharSet.Unicode)]
     static extern int GetWindowTextW(IntPtr window,System.Text.StringBuilder title,int size);
     [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
-    public static void ChooseEncoder(IntPtr module, int engine, int level, bool expectError) {
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent,IntPtr after,string cls,string title);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint process);
+    static IntPtr FindTestDialog(uint thread,string title) {
+        IntPtr window=IntPtr.Zero;
+        while ((window=FindWindowExW(IntPtr.Zero,window,"#32770",title))!=IntPtr.Zero) {
+            uint process;
+            if(GetWindowThreadProcessId(window,out process)==thread) return window;
+        }
+        return IntPtr.Zero;
+    }
+    public static void ChooseEncoder(IntPtr module, int engine, int level, bool expectError, string expectedTip = null) {
         uint thread = GetCurrentThreadId();
         bool changed = false, savedError = false, valid = false;
         string unexpected = null;
@@ -111,28 +121,39 @@ public static partial class Wcx {
             var observer = System.Threading.Tasks.Task.Run(delegate {
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 while (!finished.WaitOne(10)) {
+                    var error=FindTestDialog(thread,"ZPAQ-ng: cannot save profile");
+                    if(error!=IntPtr.Zero) {
+                        savedError=true;
+                        PostMessage(error,0x111,new IntPtr(1),IntPtr.Zero);
+                        continue;
+                    }
                     EnumThreadWindows(thread, delegate(IntPtr w,IntPtr ignored) {
-                        var title = new System.Text.StringBuilder(256);
-                        GetWindowTextW(w,title,title.Capacity);
-                        if (!IsWindowEnabled(w)) return true;
-                        if (title.ToString()=="ZPAQ-ng: cannot save profile") {
-                            savedError=true;
-                            PostMessage(w,0x111,new IntPtr(1),IntPtr.Zero);
-                            return true;
-                        }
                         var combo=GetDlgItem(w,1808);
-                        if (combo!=IntPtr.Zero && !changed) {
+                        if(combo==IntPtr.Zero || !IsWindowEnabled(w)) return true;
+                        if (!changed) {
                             var levels=GetDlgItem(w,1112);
                             SendMessageW(combo,0x14e,new IntPtr(engine),IntPtr.Zero);
                             SendMessageW(w,0x111,new IntPtr(65536+1808),combo);
                             valid=SendMessageW(levels,0x146,IntPtr.Zero,IntPtr.Zero).ToInt32()==6+engine;
                             valid &= SendMessageW(levels,0x14e,new IntPtr(level),IntPtr.Zero).ToInt32()==level;
+                            if (!String.IsNullOrEmpty(expectedTip)) {
+                                IntPtr info=Marshal.AllocHGlobal(256);
+                                try {
+                                    Marshal.Copy(new byte[256],0,info,256);
+                                    Marshal.WriteIntPtr(info,IntPtr.Size,levels);
+                                    Marshal.WriteInt32(info,2*IntPtr.Size,-530); // TTN_GETDISPINFOW
+                                    SendMessageW(w,0x4e,IntPtr.Zero,info);
+                                    IntPtr tip=Marshal.ReadIntPtr(info,3*IntPtr.Size);
+                                    string message=tip==IntPtr.Zero ? "" : Marshal.PtrToStringUni(tip);
+                                    valid &= message.Length>0 && message.Contains(expectedTip)==(engine==1);
+                                } finally {Marshal.FreeHGlobal(info);}
+                            }
                             changed=true;
                             PostMessage(w,0x111,new IntPtr(valid ? 1 : 2),IntPtr.Zero);
                         } else if(combo!=IntPtr.Zero && savedError) {
                             PostMessage(w,0x111,new IntPtr(2),IntPtr.Zero);
-                        } else if(elapsed.ElapsedMilliseconds>15000 && title.Length>0) {
-                            unexpected=title.ToString();
+                        } else if(elapsed.ElapsedMilliseconds>15000) {
+                            unexpected="settings timeout";
                             PostMessage(w,0x10,IntPtr.Zero,IntPtr.Zero);
                         }
                         return true;
@@ -150,6 +171,32 @@ public static partial class Wcx {
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32")] static extern bool AreDpiAwarenessContextsEqual(IntPtr left,IntPtr right);
     [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr window);
+    public static long[] MeasurePack(string archive,string folder,string file) {
+        var process=System.Diagnostics.Process.GetCurrentProcess();
+        process.Refresh();
+        long baseline=process.PrivateMemorySize64, peak=baseline;
+        using(var stop=new System.Threading.ManualResetEvent(false)) {
+            var sampler=new System.Threading.Thread(delegate() {
+                do {process.Refresh();peak=Math.Max(peak,process.PrivateMemorySize64);} while(!stop.WaitOne(5));
+            });
+            sampler.Start();
+            int result;
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            try {result=PackFilesW(archive,null,folder,file+"\0\0",2);}
+            finally {clock.Stop();stop.Set();sampler.Join();process.Dispose();}
+            if(result!=0) throw new Exception("Pack error "+result);
+            return new long[]{baseline,peak,clock.ElapsedMilliseconds};
+        }
+    }
+    public static void WriteRecords(string path) {
+        var rng=new Random(84);
+        var bytes=new byte[1048576];
+        using(var stream=System.IO.File.Create(path)) for(int i=0;i<8;i++) {
+            rng.NextBytes(bytes);
+            for(int j=0;j<bytes.Length;j+=16) Array.Clear(bytes,j,8);
+            stream.Write(bytes,0,bytes.Length);
+        }
+    }
     public static void CheckAbout(IntPtr module) {
         uint thread=GetCurrentThreadId();
         string metadata=null, homepage=null, heading=null, version=null;
@@ -191,7 +238,7 @@ public static partial class Wcx {
             Console.WriteLine("PASS settings and About Per-Monitor V2, actual DPI="+monitorDpi+", host restored");
         } finally {SetThreadDpiAwarenessContext(previous);}
         if(metadata==null || !System.Text.RegularExpressions.Regex.IsMatch(metadata,@"^Clang \d+\.\d+\.\d+ +/ +\d{4}-\d{2}-\d{2} UTC +/ +"+(IntPtr.Size==8?"x64":"x86")+"$") ||
-           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.10")
+           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.11")
             throw new Exception("About dialog metadata mismatch: "+metadata);
     }
     public static void CheckProfile(IntPtr module,string expected,string updated,string[] captions) {

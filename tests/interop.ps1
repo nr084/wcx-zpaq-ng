@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,6)][int]$Level=1, [switch]$Franz, [switch]$EngineSwitch, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,6)][int]$Level=1, [switch]$Franz, [switch]$EngineSwitch, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform, [switch]$Recovery, [switch]$MeasureMemory, [string]$TipLanguage, [switch]$ProfileSaveFailure)
 $ErrorActionPreference = 'Stop'
 if ($Level -eq 6 -and !$Franz) {throw "Method 6 requires zpaqfranz"}
 $referenceLevel = [Math]::Min(5,$Level)
@@ -100,6 +100,8 @@ try {
     $ini = Join-Path $work 'test.ini'
     $settings = @('[ZPAQ]', "CompressionLevel=$Level", "FranzEncoder=$([int]$Franz.IsPresent)", "Threads=$Workers", 'MemoryWarning=0')
     if ($TestPlatform -or $BatchProgress -or $LargeFile) { $settings += 'SupportTextSearch=0' }
+    if ($TipLanguage) { $settings += "Language=$TipLanguage" }
+    if ($MeasureMemory) { $settings += "BlockSize=2" }
     if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
     if ($Extended) { $settings += 'StoreAds=1','ExtractAds=1','MultiPartDigits=2','BackgroundOpWarning=0' }
     if ($History) { $settings += 'ShowAllVersions=1','ShowVersionsAsDate=1','ShowArchiveDefaultView=0' }
@@ -143,21 +145,59 @@ try {
         Write-Output "PASS $ProfileFormat profile, 32 dialog layouts and keyboard navigation"
         return
     }
+    if ($TipLanguage) {
+        $langFile=Join-Path (Split-Path $Plugin -Parent) 'zpaq.lng'
+        $section=''
+        $tip=$null
+        foreach($line in Get-Content $langFile -Encoding utf8) {
+            if ($line -match '^\[(.+)\]') {$section=$Matches[1]}
+            if ($section -eq $TipLanguage -and $line -match '^5016=(.+)') {$tip=$Matches[1]}
+        }
+        if (!$tip) {throw "Missing translation $TipLanguage"}
+        [Wcx]::ChooseEncoder($module,1,6,$false,$tip)
+        [Wcx]::ChooseEncoder($module,0,4,$false,$tip)
+        Write-Output "PASS $TipLanguage localized method tooltip, franz and classic"
+        return
+    }
+    if ($MeasureMemory) {
+        $file = 'records.bin'
+        [Wcx]::WriteRecords((Join-Path $work $file))
+        $archive = Join-Path $work 'bench.zpaq'
+        # Two 4 MiB blocks or more allow two workers to actually compress concurrently.
+        # The profile is loaded before the WCX operation starts.
+        $measure = [Wcx]::MeasurePack($archive,$work.FullName,$file)
+        & $Cli x $archive -to restored -threads 1
+        if ($LASTEXITCODE -or (Get-FileHash "restored/$file").Hash -ne (Get-FileHash $file).Hash) {throw 'Benchmark verification failed'}
+        [pscustomobject]@{method=$Level;workers=$Workers;baseline=$measure[0];peak=$measure[1];extra=$measure[1]-$measure[0];ms=$measure[2];bytes=(Get-Item $archive).Length} | ConvertTo-Json -Compress
+        return
+    }
+    if ($ProfileSaveFailure) {
+        if ((Split-Path (Split-Path $Plugin -Parent) -Leaf) -ne "test-platform") {throw "Expected instrumented DLL"}
+        $env:ZPAQ_TEST_PROFILE_FAILURE = "1"
+        $iniFile = Get-Item $ini
+        try {
+            $iniFile.IsReadOnly = $true
+            [Wcx]::ChooseEncoder($module,1,6,$false,$null)
+            if ($env:ZPAQ_TEST_PROFILE_REPORTED -ne "1") {throw "Missing profile failure feedback"}
+            if (Select-String -Quiet -LiteralPath $ini -Pattern "^EncoderPresetV1=") {throw "Failed save changed preset"}
+        } finally { $iniFile.IsReadOnly = $false }
+        [Wcx]::ChooseEncoder($module,1,6,$false,$null)
+        if (!(Select-String -Quiet -LiteralPath $ini -Pattern "^EncoderPresetV1=franz:6$")) {throw "Retry failed"}
+        Write-Output "PASS failed save preserved preset, profile error reported and writable retry succeeded"
+        return
+    }
     if ($EngineSwitch) {
         $archive = Join-Path $work 'switch.zpaq'
         $name = 'records.bin'
         $path = Join-Path $work $name
         $expected = @()
         $components = @()
-        $iniFile = Get-Item $ini
-        try {
-            $iniFile.IsReadOnly = $true
-            [Wcx]::ChooseEncoder($module,1,6,$true)
-        } finally { $iniFile.IsReadOnly = $false }
         foreach ($revision in 1..3) {
             $engine = [int]($revision -eq 2)
             $method = if ($engine) {6} else {4}
-            [Wcx]::ChooseEncoder($module,$engine,$method,$false)
+            [Wcx]::ChooseEncoder($module,$engine,$method,$false,$null)
+            $preset = if ($engine) {"franz:6"} else {"classic:4"}
+            if (!(Select-String -Quiet -LiteralPath $ini -Pattern "^EncoderPresetV1=$preset$")) {throw "Incomplete encoder preset"}
             $rng = New-Object Random (100+$revision)
             $bytes = New-Object byte[] 1048576
             $rng.NextBytes($bytes)
@@ -179,7 +219,7 @@ try {
             & $Cli x $archive -until $revision -to "snapshot-$revision" -threads 1
             if ($LASTEXITCODE -or (Get-FileHash "snapshot-$revision/$name").Hash -ne $expected[$revision-1]) {throw "Snapshot mismatch $revision"}
         }
-        Write-Output "PASS native encoder switch, read-only INI, model counts $components, three CLI snapshot hashes"
+        Write-Output "PASS native encoder switch, atomic preset, model counts $components, three CLI snapshot hashes"
         return
     }
     $null = New-Item -ItemType Directory via-cli,via-wcx
@@ -272,6 +312,7 @@ try {
         Write-Output "PASS $Plugin (recover both dated revisions through WCX)"
         return
     }
+    if ($Recovery) { . "$PSScriptRoot/recovery.ps1"; return }
     if ($TestPlatform) { . "$PSScriptRoot/platform-checks.ps1"; return }
     if ($Extended -or $LargeFile) { . "$PSScriptRoot/extended.ps1"; return }
     if ($CancelAppend) {

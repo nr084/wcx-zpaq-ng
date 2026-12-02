@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.10 - 2026-12-02
+ZPAQ-ng 2.11 - 2026-12-02
 
 */
 
@@ -165,6 +165,9 @@ using libzpaq::error;
 // sem.destroy();          // deallocate resources used by semaphore
 
 typedef DWORD ThreadReturn;
+#ifndef ZPAQ_START_THREAD
+#define ZPAQ_START_THREAD(role, fn, job) CreateThread(nullptr, 0, fn, job, 0, nullptr)
+#endif
 typedef HANDLE ThreadID;
 void run(ThreadID& tid, LPTHREAD_START_ROUTINE f, void* arg) {
 	tid=CreateThread(NULL, 0, f, arg, 0, NULL);
@@ -172,18 +175,22 @@ void run(ThreadID& tid, LPTHREAD_START_ROUTINE f, void* arg) {
 		error("CreateThread failed");
 }
 void join(ThreadID& tid) {WaitForSingleObject(tid, INFINITE);}
-typedef HANDLE Mutex;
-void init_mutex(Mutex& m) {m=CreateMutex(NULL, FALSE, NULL);}
+struct Mutex {
+    HANDLE value = nullptr;
+    operator HANDLE() const { return value; }
+    ~Mutex() { if (value) CloseHandle(value); }
+};
+void init_mutex(Mutex& m) {m.value=CreateMutex(NULL, FALSE, NULL); if (!m.value) throw std::bad_alloc();}
 void lock(Mutex& m) {WaitForSingleObject(m, INFINITE);}
 void release(Mutex& m) {ReleaseMutex(m);}
-void destroy_mutex(Mutex& m) {CloseHandle(m);}
+
 
 class Semaphore {
 public:
 	enum {MAXCOUNT=2000000000};
 	Semaphore(): h(NULL) {}
-	void init(int n) {assert(!h); h=CreateSemaphore(NULL, n, MAXCOUNT, NULL);}
-	void destroy() {assert(h); CloseHandle(h);}
+	void init(int n) {assert(!h); h=CreateSemaphore(NULL, n, MAXCOUNT, NULL); if (!h) throw std::bad_alloc();}
+	~Semaphore() { if (h) CloseHandle(h); }
 	int wait() {assert(h); return WaitForSingleObject(h, INFINITE);}
 	void signal() {assert(h); ReleaseSemaphore(h, 1, NULL);}
 private:
@@ -748,9 +755,6 @@ void unescape(Tescape& s) {
 			r += s[l];
 		l++;
 	}
-	// additional term. zero, to make string.data() being zero-terminated in any case,
-	// like when using that address for tooltips, where string.c_str() might be temporary
-	r.append(1, 0);
 	s = r;
 }
 
@@ -1263,6 +1267,10 @@ protected:
 
 
 // File types accepting UTF-8 filenames
+struct ArchiveWriteError : std::runtime_error {
+    DWORD system;
+    ArchiveWriteError(const char* stage, DWORD win32): std::runtime_error(stage), system(win32) {}
+};
 struct ArchiveIOError : std::runtime_error { using std::runtime_error::runtime_error; };
 class InputFile: public File, public libzpaq::Reader {
 	HANDLE in;  // input file handle
@@ -1394,8 +1402,9 @@ public:
 			}
 			const DWORD pending = ptr;
 			ptr = 0; // A failed or partial write must not be replayed by close().
-			if (!WriteFile(out, &buf[0], pending, &n, NULL) || n != pending)
-				error("write failed");
+			if (!WriteFile(out, &buf[0], pending, &n, NULL))
+                throw ArchiveWriteError("Writing archive or output data", GetLastError());
+            if (n != pending) throw ArchiveWriteError("Incomplete write", ERROR_WRITE_FAULT);
 		}
 	}
 	
@@ -1450,7 +1459,7 @@ public:
 	
 	void sync() {
 		flush();
-		if (!FlushFileBuffers(out)) error("write failed while flushing archive");
+		if (!FlushFileBuffers(out)) throw ArchiveWriteError("Flushing archive", GetLastError());
 	}
 
 	// Close file and set date if not 0. Set attr if low byte is 'w'.
@@ -1462,8 +1471,7 @@ public:
 			try {
 				flush();
 			} catch (std::exception& e) {
-				if(strstr(e.what(), "write failed"))
-					werror = true;
+				werror = true;
 			}
 			if(!werror) // keep current date so that erroneous write can be recognized
 				setDate(out, date);
@@ -2401,6 +2409,7 @@ typedef struct _PROGRESSdat {
 typedef struct _WRAPPERdata {
 	volatile LONG extraction_error = 0;
     bool source_read_error = false;
+    int packing_error = 0;
     bool finalizing = false;
 	const int thread_count = U_THREADS;
 	const bool franz_encoder = U_FRANZ != 0;
@@ -3385,11 +3394,13 @@ struct CJ {
 class CompressJob {
 public:
 	Mutex mutex;           // protects state changes
-	string threadfail;
-	CRITICAL_SECTION _csTfail;
+	SRWLOCK failure_lock = SRWLOCK_INIT;
+    char failure_stage[96] = {};
+    int failure_code = 0;
+    DWORD failure_system = 0;
 private:
 	int job;               // number of jobs
-	CJ* q;                 // buffer queue
+	std::unique_ptr<CJ[]> q;                 // buffer queue
 	unsigned qsize;        // number of elements in q
 	int front;             // next to remove from queue
 	libzpaq::Writer* out;  // archive
@@ -3400,11 +3411,8 @@ public:
 	friend ThreadReturn WINAPI writeThread(void* arg);
 	WRAPPERdata* operation;
     CompressJob(int threads, int buffers, libzpaq::Writer* f, WRAPPERdata* owner):
-			job(0), q(0), qsize(buffers), front(0), out(f), operation(owner) {
-		
-		InitializeCriticalSection(&_csTfail);
-		
-		q=new CJ[buffers];
+			job(0), q(nullptr), qsize(buffers), front(0), out(f), operation(owner) {
+        q.reset(new CJ[buffers]);
 		if (!q)
 			throw std::bad_alloc();
 		init_mutex(mutex);
@@ -3415,34 +3423,32 @@ public:
 			q[i].compressed.init(0);
 		}
 	}
-	~CompressJob() {
-		EnterCriticalSection(&_csTfail);
-		LeaveCriticalSection(&_csTfail);
-		DeleteCriticalSection(&_csTfail);
-		
-		
-		for (int i=qsize-1; i>=0; --i) {
-			q[i].compressed.destroy();
-			q[i].full.destroy();
-		}
-		compressors.destroy();
-		empty.destroy();
-		destroy_mutex(mutex);
-		delete[] q;
-	}
+    void fail(int code, DWORD system, const char* stage) {
+        AcquireSRWLockExclusive(&failure_lock);
+        if (!failure_code) {
+            failure_code = code;
+            failure_system = system;
+            snprintf(failure_stage, sizeof(failure_stage), "%s", stage);
+        }
+        ReleaseSRWLockExclusive(&failure_lock);
+        for (unsigned i=0; i<qsize; ++i) {
+            q[i].full.signal();
+            q[i].compressed.signal();
+            compressors.signal();
+        }
+        empty.signal();
+    }
 	void write(StringBuffer& s, const char* filename, string method,
 		const char* comment=0);
 	vector<int> csize;  // compressed block sizes
 	
 	
-	size_t tfail(const char* c = NULL) {
-		EnterCriticalSection(&_csTfail);
-		if(c)
-			threadfail += c;
-		size_t l = threadfail.length();
-		LeaveCriticalSection(&_csTfail);
-		return l;
-	}
+    int tfail() {
+        AcquireSRWLockShared(&failure_lock);
+        int code = failure_code;
+        ReleaseSRWLockShared(&failure_lock);
+        return code;
+    }
 };
 
 // Write s at the back of the queue. Signal end of input with method=""
@@ -3454,6 +3460,7 @@ void CompressJob::write(StringBuffer& s, const char* fn, string method, const ch
 		if(tfail())
 			return;
 		lock(mutex);
+        struct ReleaseQueue { Mutex& m; ~ReleaseQueue() { release(m); } } queueGuard{mutex};
 		unsigned i, j;
 		for (i=0; i<qsize; ++i) {
 			if (q[j=(i+front)%qsize].state==CJ::EMPTY) {
@@ -3467,7 +3474,6 @@ void CompressJob::write(StringBuffer& s, const char* fn, string method, const ch
 				break;
 			}
 		}
-		release(mutex);
 		assert(i<qsize);  // queue should not be full
 	}
 }
@@ -3534,20 +3540,7 @@ ThreadReturn WINAPI compressThread(void* arg) {
 		}
 	}
 	catch (std::exception& e) {
-		lock(job.mutex);
-		//fflush(stdout);
-		//fprintf(stderr, "job %d: %s\n", jobNumber+1, e.what());
-		//exit(1);
-		job.tfail(e.what());
-		// signal all threads
-		// (reason: main compress loop already finished and waits for threads to finish)
-		for (int i=0; i<job.job; ++i) {
-			job.q[i].full.signal();
-			job.q[i].compressed.signal();
-		}
-		job.compressors.signal();
-		job.empty.signal();
-		release(job.mutex);
+        job.fail(dynamic_cast<const std::bad_alloc*>(&e) ? E_NO_MEMORY : E_BAD_DATA, 0, e.what());
 		return 1;
 	}
 	return 0;
@@ -3609,20 +3602,9 @@ ThreadReturn WINAPI writeThread(void* arg) {
 		}
 	}
 	catch (std::exception& e) {
-		//fflush(stdout);
-		//fprintf(stderr, "zpaq exiting from writeThread: %s\n", e.what());
-		//exit(1);
-		job.tfail(e.what());
-		lock(job.mutex);
-		// signal all threads and the last "end of input" CompressJob::write()
-		// (reason: main compress loop already finished and waits for threads to finish)
-		for (int i=0; i<job.job; ++i) {
-			job.q[i].full.signal();
-			job.q[i].compressed.signal();
-		}
-		job.compressors.signal();
-		job.empty.signal();
-		release(job.mutex);
+        const auto* io = dynamic_cast<const ArchiveWriteError*>(&e);
+        DWORD system = io ? io->system : 0;
+        job.fail(dynamic_cast<const std::bad_alloc*>(&e) ? E_NO_MEMORY : E_EWRITE, system, e.what());
 		return 1;
 	}
 	return 0;
@@ -3733,6 +3715,13 @@ int Jidac::add_bg() {
 	for (;;) {
 		DWORD state = WaitForMultipleObjects(2, events, FALSE, 50);
 		if (state == WAIT_OBJECT_0) break;
+        if (state == WAIT_FAILED) {
+            wdat->packing_error = E_EWRITE;
+            wdat->gs_cancel(1);
+            SetEvent(wdat->commit_allowed);
+            WaitForSingleObject(h_add, INFINITE);
+            break;
+        }
 		wdat->show_progress();
 		if (state == WAIT_OBJECT_0 + 1) {
 			if (wdat->progress_proc && !wdat->gs_cancel() &&
@@ -3760,6 +3749,14 @@ int Jidac::add_bg() {
 int Jidac::add_bg_wrapper() {
 	try {
 		return add();
+    } catch (const ArchiveWriteError& e) {
+        wdat->packing_error = E_EWRITE;
+        add_bg_exception_msg = std::string(e.what()) + " (Win32 " + std::to_string(e.system) + ")";
+        return -1;
+    } catch (const std::bad_alloc&) {
+        wdat->packing_error = E_NO_MEMORY;
+        add_bg_exception_msg = "Insufficient memory";
+        return -1;
 	} catch (std::exception& e) {
 		add_bg_exception_msg = e.what();
 		return -1;
@@ -3957,15 +3954,40 @@ int Jidac::add() {
 	
 	// Start compress and write jobs
 	vector<ThreadID> tid(threads*2-1);
-	ThreadID wid;
+	ThreadID wid = nullptr;
 	CompressJob job(threads, tid.size(), wp.a, wdat);
 	/*printf("Adding %1.6f MB in %d files -method %s -threads %d at %s.\n",
 		total_size/1000000.0, size(vf), method.c_str(), threads,
 		dateToString(date).c_str());*/
-	for (int i=0; i<size(tid); ++i)
-		run(tid[i], compressThread, &job);
-	run(wid, writeThread, &job);
-	
+    struct Workers {
+        CompressJob& job;
+        vector<ThreadID>& handles;
+        ThreadID& writer;
+        bool joined = false;
+        void finish() {
+            for (auto h : handles) if (h) { WaitForSingleObject(h, INFINITE); CloseHandle(h); }
+            if (writer) { WaitForSingleObject(writer, INFINITE); CloseHandle(writer); }
+            joined = true;
+        }
+        ~Workers() {
+            if (!joined) { job.fail(E_ECREATE, 0, "Stopping archive workers"); finish(); }
+        }
+    } workers{job, tid, wid};
+    for (auto& h : tid) {
+        h = ZPAQ_START_THREAD(&h == &tid.front() ? L"compressor-first" : L"compressor-next", compressThread, &job);
+        if (!h) { job.fail(E_NO_MEMORY, GetLastError(), "Starting compressor"); break; }
+    }
+    if (!job.tfail()) {
+        wid = ZPAQ_START_THREAD(L"writer", writeThread, &job);
+        if (!wid) job.fail(E_NO_MEMORY, GetLastError(), "Starting archive writer");
+    }
+    if (job.tfail()) {
+        workers.finish();
+        wdat->packing_error = job.failure_code;
+        __printf(false, "%s (Win32 %lu)\n", job.failure_stage, job.failure_system);
+        return 1;
+    }
+
 	// Append in streaming mode. Each file is a separate block. Large files
 	// are split into blocks of size blocksize.
 	int64_t dedupesize=0;  // input size after dedupe
@@ -4295,21 +4317,10 @@ int Jidac::add() {
 	
 	// Wait for jobs to finish
 	job.write(sb, 0, "");  // signal end of input
-	for (int i=0; i<size(tid); ++i)
-		join(tid[i]);
-	join(wid);
-	
-	for(size_t i = 0; i < tid.size(); i++)
-		CloseHandle(tid[i]);
-	CloseHandle(wid);
-	
-	if(job.tfail()) {
-		if(strstr(job.threadfail.c_str(), "write failed"))
-			__printf(false, "%s: %s\n", archive.c_str(), (*languagemap)[1200].second.c_str());
-		else
-			__printf(false, "%s: %s\n%s\n", archive.c_str(), (*languagemap)[1202].second.c_str(), job.threadfail.c_str());
-		
-		
+    workers.finish();
+    if (job.tfail()) {
+        wdat->packing_error = job.failure_code;
+        __printf(false, "%s (Win32 %lu)\n", job.failure_stage, job.failure_system);
 		// no need for close() in job's in/output files
 		// (destructor call when leaving the function)
 		return 1;
@@ -4562,10 +4573,7 @@ struct ExtractJob {         // list of jobs
 		init_mutex(mutex);
 		init_mutex(write_mutex);
 	}
-	~ExtractJob() {
-		destroy_mutex(mutex);
-		destroy_mutex(write_mutex);
-	}
+
 };
 
 // Decompress blocks in a job until none are READY
@@ -4815,7 +4823,7 @@ ThreadReturn WINAPI decompressThread(void* arg) {
 					try {
 						job.outf.write(out.c_str()+q, usize);
 					} catch (std::exception& e) {
-						if(strstr(e.what(), "write failed"))
+						if(dynamic_cast<const ArchiveWriteError*>(&e))
 							job.jd.__printf(false, "%s: %s\n", p->second.fullpath->c_str(), (*languagemap)[1200].second.c_str());
 						else
 							job.jd.__printf(false, "%s: %s\n%s\n", p->second.fullpath->c_str(), (*languagemap)[1201].second.c_str(), e.what());
@@ -5217,24 +5225,25 @@ int Jidac::extract() {
 	}
 	// Decompress archive in parallel
 	vector<ThreadID> tid(threads);
-	for(int i = 0; i < threads; i++)
-		run(tid[i], decompressThread, &job);
-	
-	
-	bool finished = false;
-	while(!finished) {
-		// wait 100 ms
-		finished = WaitForMultipleObjectsEx((DWORD)threads, &tid[0], TRUE, 100, TRUE) == WAIT_OBJECT_0;
-		// refresh dialog every ~0.1 seconds
-		wdat->show_progress();
-	}
-	
-	for(int i = 0; i < threads; i++)
-		CloseHandle(tid[i]);
-	
-	
-	
-	
+    for (auto& handle : tid) {
+        handle = ZPAQ_START_THREAD(L"extract", decompressThread, &job);
+        if (!handle) {
+            InterlockedExchange(&wdat->extraction_error, E_NO_MEMORY);
+            break;
+        }
+    }
+    for (auto handle : tid) if (handle) {
+        DWORD state;
+        do {
+            state = WaitForSingleObject(handle, 100);
+            if (state == WAIT_TIMEOUT) wdat->show_progress();
+        } while (state == WAIT_TIMEOUT);
+        if (state == WAIT_FAILED) InterlockedCompareExchange(&wdat->extraction_error, E_BAD_DATA, 0);
+        CloseHandle(handle);
+    }
+    if (wdat->extraction_error) return 1;
+    bool finished = false;
+
 	// decompress streaming files
 	// *** currently probably never does anything ***
 	// as date = 0 will prevent accessing streaming files from the the plug-in,
@@ -5247,7 +5256,9 @@ int Jidac::extract() {
 	run(tid[0], decompress_stream, &job);
 	finished = false;
 	while(!finished) {
-		finished = WaitForMultipleObjectsEx(1, &tid[0], TRUE, 100, TRUE) == WAIT_OBJECT_0;
+		DWORD state = WaitForSingleObject(tid[0], 100);
+        if (state == WAIT_FAILED) { CloseHandle(tid[0]); return 1; }
+        finished = state == WAIT_OBJECT_0;
 		// refresh dialog every ~0.1 seconds
 		wdat->show_progress();
 	}
@@ -6146,9 +6157,14 @@ void on_ttnotify(LPARAM lParam) {
 			case STATIC_memstatus2:
 				ttt->lpszText = const_cast<wchar_t*>((*languagemap)[5000].first.data());
 				break;
-			case COMBO_clevel:
-				ttt->lpszText = const_cast<wchar_t*>((*languagemap)[5001].first.data());
-				break;
+			case COMBO_clevel: {
+                static std::wstring methods;
+                methods = (*languagemap)[5001].first;
+                if (SendDlgItemMessageW(g_hwndDlg, COMBO_engine, CB_GETCURSEL, 0, 0) == 1)
+                    methods += L"\r\n" + (*languagemap)[5016].first;
+                ttt->lpszText = const_cast<wchar_t*>(methods.c_str());
+                break;
+            }
 			case COMBO_block:
 				ttt->lpszText = const_cast<wchar_t*>((*languagemap)[5002].first.data());
 				break;
@@ -6216,12 +6232,9 @@ INT_PTR CALLBACK AboutDialogProc(HWND window, UINT message, WPARAM command, LPAR
                 SendDlgItemMessageW(window, IDC_ABOUT_TITLE, WM_SETFONT, reinterpret_cast<WPARAM>(heading), FALSE);
             }
         }
-        const bool russian = (*languagemap)[LANG_ID_MARK].first == L"Russian";
-        if (russian) {
-            SetDlgItemTextW(window, IDC_BUILD_LABEL, L"\u0421\u0431\u043e\u0440\u043a\u0430");
-            SetDlgItemTextW(window, IDC_WCX_LABEL, L"\u0410\u0432\u0442\u043e\u0440 WCX");
-        }
-        SetWindowTextW(window, russian ? L"\u041e \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0435" : L"About ZPAQ-ng");
+        SetDlgItemTextW(window, IDC_BUILD_LABEL, (*languagemap)[5401].first.c_str());
+        SetDlgItemTextW(window, IDC_WCX_LABEL, (*languagemap)[5402].first.c_str());
+        SetWindowTextW(window, (*languagemap)[5403].first.c_str());
         SetDlgItemTextW(window, IDC_BUILD_INFO, L"Clang " ZPAQ_CLANG_VERSION L"   /   " ZPAQ_BUILD_DATE
 #ifdef _WIN64
             L"   /   x64"
@@ -6272,7 +6285,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			return FALSE; // no mess with other controls
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
-            if ((*languagemap)[LANG_ID_MARK].first == L"Russian") SetDlgItemTextW(hDlg, IDC_ENGINE_LABEL, L"\u041a\u043e\u0434\u0438\u0440\u043e\u0432\u0449\u0438\u043a");
+            SetDlgItemTextW(hDlg, IDC_ENGINE_LABEL, (*languagemap)[5400].first.c_str());
 			// Dialog title
 			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng " VERSION_WIDE(WCX_VERSION) L"  \u00A9 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
@@ -6540,15 +6553,13 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					std::stringstream ss;
 					int i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_clevel, CB_GETCURSEL , 0, 0));
 					const bool franz = SendDlgItemMessage(hDlg, COMBO_engine, CB_GETCURSEL, 0, 0) == 1;
-                    if (franz != U_FRANZ) {
-                        saveAscii(L"FranzEncoder", franz ? "1" : "0");
+                    if (franz != U_FRANZ || i != U_CLEVEL) {
+                        if (i < 0 || i > (franz ? 6 : 5)) return TRUE;
+                        const string preset = string(franz ? "franz:" : "classic:") + std::to_string(i);
+                        saveAscii(L"EncoderPresetV1", preset.c_str());
                         U_FRANZ = franz;
+                        U_CLEVEL = i;
                     }
-                    if(i != U_CLEVEL) {
-						ss << i;
-						saveAscii(PREFERREDKEYNAME_CLEVEL, ss.str().c_str());
-						U_CLEVEL = i;
-					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_block, CB_GETCURSEL , 0, 0));
 					if(SendDlgItemMessage(hDlg, CHECK_blockdefault, BM_GETCHECK, 0, 0) == BST_CHECKED)
 						i = BLOCK_SIZE_DEFAULT;
@@ -6742,7 +6753,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 						}
 					}
 				} catch (const SaveFailed&) {
-                        MessageBoxW(hDlg, ini_path.c_str(), L"ZPAQ-ng: cannot save profile", MB_ICONERROR);
+                        MessageBoxW(hDlg, ini_path.c_str(), (*languagemap)[5404].first.c_str(), MB_ICONERROR);
                         return TRUE;
                     }
                 }
@@ -7062,7 +7073,7 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 // configure Packer
 wcx_export void __stdcall ConfigurePacker(HWND Parent, HINSTANCE DllInstance) {
 	if (settings_read_depth || !TryAcquireSRWLockExclusive(&settings_lock)) {
-        MessageBoxW(Parent, L"Please reopen settings when the current operation finishes.", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(Parent, (*languagemap)[5405].first.c_str(), L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
         return;
     }
     struct Unlock { Unlock() { ++settings_read_depth; } ~Unlock() { --settings_read_depth; ReleaseSRWLockExclusive(&settings_lock); } } unlock;
@@ -7808,9 +7819,11 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	
 	
 	// important
-	const bool read_failed = wrapper->wrapperdata->source_read_error;
+	const int packing_error = wrapper->wrapperdata->packing_error;
+    const bool read_failed = wrapper->wrapperdata->source_read_error;
 	delete wrapper;
-	if (read_failed) return E_EREAD;
+	if (packing_error) return packing_error;
+    if (read_failed) return E_EREAD;
 	
 	// 
 	if(cancel) {
@@ -8175,6 +8188,16 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 	load_ini_key_int(PREFERREDKEYNAME_THREADS, &U_THREADS, 1, numberOfProcessors(), U_THREADS);
 	load_ini_key_int(L"FranzEncoder", &U_FRANZ, 0, 1, 0);
     load_ini_key_int(PREFERREDKEYNAME_CLEVEL, &U_CLEVEL, 0, U_FRANZ ? 6 : 5, 1);
+    wchar_t preset[32] = {};
+    GetPrivateProfileStringW(PREFERREDSECNAME, L"EncoderPresetV1", L"", preset, 32, ini_path.c_str());
+    const std::wstring saved(preset);
+    const bool franz = saved.compare(0, 6, L"franz:") == 0;
+    const size_t prefix = franz ? 6 : 8;
+    if ((franz || saved.compare(0, 8, L"classic:") == 0) && saved.size() == prefix+1 &&
+        saved.back() >= L'0' && saved.back() <= (franz ? L'6' : L'5')) {
+        U_FRANZ = franz;
+        U_CLEVEL = saved.back()-L'0';
+    }
 	// **********
 	const int DEFAULT_INI_INT = 0x0FFFFFFF;
 	UINT option_int = GetPrivateProfileIntW(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, DEFAULT_INI_INT, ini_path.c_str());
@@ -8415,8 +8438,15 @@ void language_prepare() {
 	(*languagemap)[1305] = str_pair(L"invalid name");
 	(*languagemap)[1306] = str_pair(L"network name no longer available");
 	(*languagemap)[1307] = str_pair(L"Windows error");
-	(*languagemap)[5000] = str_pair(L"Deduplication additionally requires:\\n1 MB per GB of deduplicated but uncompressed archive data for archive updates,\\n0.5 MB per GB to extract");
-	(*languagemap)[5001] = str_pair(L"Method 0: No compression\\nMethod 1: LZ77 - very fast decompression\\nMethod 2: LZ77 (more complex search) - very fast decompression\\nMethod 3: LZ77+context model or BWT - only slightly asymmetric compression\\nMethod 4: LZ77+context model, BWT or context model - symmetric compression\\nMethod 5: Pure context model and tries to compress supposed uncompressible data - symmetric compression");
+	(*languagemap)[5000] = str_pair(L"Estimate for one operation. Concurrent jobs need additional memory.\nDeduplication additionally requires:\\n1 MB per GB of deduplicated but uncompressed archive data for archive updates,\\n0.5 MB per GB to extract");
+	(*languagemap)[5400] = str_pair(L"Encoder");
+    (*languagemap)[5401] = str_pair(L"Build");
+    (*languagemap)[5402] = str_pair(L"Original WCX");
+    (*languagemap)[5403] = str_pair(L"About ZPAQ-ng");
+    (*languagemap)[5404] = str_pair(L"ZPAQ-ng: cannot save profile");
+    (*languagemap)[5405] = str_pair(L"Reopen settings when the current operation finishes.");
+    (*languagemap)[5016] = str_pair(L"Method 6 (zpaqfranz m4.5): extends method 4 with extra contexts for structured data; may compress better at the cost of speed.");
+    (*languagemap)[5001] = str_pair(L"Method 0: No compression\\nMethod 1: LZ77 - very fast decompression\\nMethod 2: LZ77 (more complex search) - very fast decompression\\nMethod 3: LZ77+context model or BWT - only slightly asymmetric compression\\nMethod 4: LZ77+context model, BWT or context model - symmetric compression\\nMethod 5: Pure context model and tries to compress supposed uncompressible data - symmetric compression");
 	(*languagemap)[5002] = str_pair(L"Larger block sizes trade compression efficiency for memory usage and speed (and worse parallelization when using multiple threads),\\nsmaller sizes may greatly improve response time for the progress dialog and may allow reasonably fast text search in archives.");
 	(*languagemap)[5003] = str_pair(L"When enabled, force a file content check if an existing file in the archive\\nhas identical attributes; when disabled, always skip the file in such case.");
 	(*languagemap)[5004] = str_pair(L"Prevents marking files in the archive as deleted, when files existing in the archive's\\nlast update are not amongst the files intended for the current archive update.\\n\\nBest either enable or disable it for ALL updates you make to an archive.");
