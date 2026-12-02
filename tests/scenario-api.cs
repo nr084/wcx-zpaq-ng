@@ -33,7 +33,8 @@ public static partial class Wcx {
     public static Progress extractProgress = delegate { extracting.Set(); return 1; };
     public static System.Threading.Tasks.Task<int> CancelWhileExtracting(string archive, string source, string file) {
         return System.Threading.Tasks.Task.Run(delegate {
-            Progress stop = delegate {
+            Progress stop = delegate(IntPtr label, int percent) {
+                if (percent == 0) return 1;
                 packing.Set();
                 if (!extracting.Wait(15000)) throw new TimeoutException("Extraction callback");
                 return 0;

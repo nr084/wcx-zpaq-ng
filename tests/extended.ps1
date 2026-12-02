@@ -16,10 +16,19 @@ if ($LargeFile) {
     return
 }
 
+if ([Wcx]::GetBackgroundFlags() -ne 3) { throw 'Expected WCX background packing and unpacking' }
 $dst = New-Item -ItemType Directory 'parallel'
 $task = [Wcx]::CancelWhileExtracting((Join-Path $work 'parallel.zpaq'),$work.FullName,$names[1])
 if (![Wcx]::packing.Wait(15000)) { throw 'Pack callback not called' }
+# The first writer is paused inside a progress callback on its own thread.
+$otherPack = [Wcx]::PackFilesW((Join-Path $work 'parallel.zpaq'),$null,$work.FullName,($names[1]+[char]0+[char]0),2)
+if ($otherPack -ne 15) { throw "Second writer acquired the same archive ($otherPack)" }
+$independent = Join-Path $work 'independent.zpaq'
+$otherPack = [Wcx]::PackFilesW($independent,$null,$work.FullName,($names[1]+[char]0+[char]0),2)
+if ($otherPack) { throw "Independent background pack failed ($otherPack)" }
 Extract-Wcx $packed $dst.FullName ([Wcx]::extractProgress)
+& $Cli x $independent -to independent-check -threads 1
+if ($LASTEXITCODE -or (Get-FileHash "independent-check/$($names[1])").Hash -ne (Get-FileHash $names[1]).Hash) { throw 'Independent writer hash mismatch' }
 if ($task.Result -ne 21) { throw "Concurrent cancellation returned $($task.Result)" }
 foreach ($name in $names) {
     if ((Get-FileHash (Join-Path $dst $name)).Hash -ne (Get-FileHash $name).Hash) { throw 'Concurrent extraction mismatch' }
@@ -31,6 +40,11 @@ foreach($name in $names){[IO.File]::WriteAllText((Join-Path $work $name),$name)}
 if ($LASTEXITCODE) {throw 'Part one failed'}
 & $Cli a 'part??.zpaq' two.txt -method 1 -threads 1
 if ($LASTEXITCODE -or !(Test-Path part02.zpaq)) {throw 'Part two failed'}
+Rename-Item -LiteralPath part02.zpaq -NewName offline-volume
+$dst = New-Item -ItemType Directory first-part
+Extract-Wcx (Join-Path $work 'part01.zpaq') $dst.FullName
+if ((Get-FileHash first-part/one.txt).Hash -ne (Get-FileHash one.txt).Hash -or (Test-Path first-part/two.txt)) {throw 'Incomplete volume set should expose the first snapshot'}
+Rename-Item -LiteralPath offline-volume -NewName part02.zpaq
 $dst = New-Item -ItemType Directory parts
 Extract-Wcx (Join-Path $work 'part01.zpaq') $dst.FullName
 foreach ($name in $names) {
@@ -44,6 +58,8 @@ $dialog = [Wcx]::EnterTestPassword($secret)
 $result = [Wcx]::PackFilesW($encrypted,$null,$work.FullName,('one.txt'+[char]0+[char]0),6)
 $dialog.Wait()
 if ($result) { throw "Encrypted pack failed $result" }
+& $Cli x $encrypted -key wrong-password -to wrong-password-output -threads 1
+if (!$LASTEXITCODE -or (Test-Path wrong-password-output/one.txt)) { throw 'Wrong password accepted' }
 & $Cli x $encrypted -key $secret -to decrypted -threads 1
 if ($LASTEXITCODE -or (Get-FileHash decrypted/one.txt).Hash -ne (Get-FileHash one.txt).Hash) {throw 'Encrypted extract mismatch'}
 & $Cli a encrypted-cli.zpaq one.txt -key $secret -threads 1

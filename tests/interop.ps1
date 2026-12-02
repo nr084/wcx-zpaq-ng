@@ -26,6 +26,7 @@ Add-Type -TypeDefinition (@"
 using System;
 using System.Runtime.InteropServices;
 public static partial class Wcx {
+    [DllImport(@"$Plugin", ExactSpelling=true)] public static extern int GetBackgroundFlags();
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     public struct OpenData {
         public string archive;

@@ -2,11 +2,11 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta 2** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta 3** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
 
 ## Download and install
 
-1. Download [ZPAQ-ng-2.00-beta.2.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.2/ZPAQ-ng-2.00-beta.2.zip). The ZIP includes both x86 and x64 plugins.
+1. Download [ZPAQ-ng-2.00-beta.3.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.3/ZPAQ-ng-2.00-beta.3.zip). The ZIP includes both x86 and x64 plugins.
 2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
 3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
 4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
@@ -30,7 +30,7 @@ Under **History**, enable **Show all archive versions** to browse history in a p
 
 ## Changes since WCX ZPAQ 1.5.5
 
-| Area | What's new in 2.00 beta 2 |
+| Area | What's new in 2.00 beta 3 |
 | --- | --- |
 | Appending files | A fresh profile keeps unselected files in the current snapshot. If a write fails, the plugin reports the error and the previous snapshot remains accessible. |
 | Progress and cancellation | Progress identifies file collection, writing and finalization. Cancellation is checked before the new snapshot is committed. Each operation has its own progress callback. |
@@ -42,7 +42,7 @@ Under **History**, enable **Show all archive versions** to browse history in a p
 
 The plugin and the original zpaq 7.15 CLI took turns creating, updating and extracting archives. Tests on x86 and x64 cover levels 0–5, file replacement, recovery of the first snapshot and SHA-256 content checks. Filename tests include Cyrillic, CJK, Arabic, combining marks and supplementary Unicode characters.
 
-WCX operations run in the foreground in this beta. Compression within a single operation can use multiple worker threads.
+Total Commander can pack and unpack in the background. Operations on different archives can run concurrently. If another plugin operation is already using an archive, an attempt to modify it returns an open error. Retry once the first operation finishes.
 
 ## Credits and license
 

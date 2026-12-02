@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.00 beta 2 - 2026-12-02
+ZPAQ-ng 2.00 beta 3 - 2026-12-02
 
 */
 
@@ -260,6 +260,65 @@ FNSW fnsw = NULL;
 typedef int (WINAPI *CSEX)(LPCWSTR, DWORD, LPCWSTR, int, LPCWSTR, int, LPVOID, LPVOID, LPARAM);
 CSEX csex = NULL;
 
+// Shared settings and translations stay stable through each WCX call, including
+// its worker threads. Full-state extraction can re-enter WCX on the same thread.
+static SRWLOCK settings_lock = SRWLOCK_INIT;
+static thread_local unsigned settings_read_depth = 0;
+struct SettingsRead {
+    SettingsRead() { if (settings_read_depth++ == 0) AcquireSRWLockShared(&settings_lock); }
+    ~SettingsRead() { if (--settings_read_depth == 0) ReleaseSRWLockShared(&settings_lock); }
+};
+
+// Hold the reservation from before reading the journal to completion of the
+// operation. Opening the file exclusively only for the final write is too late.
+struct ArchiveAccess {
+    static SRWLOCK lock;
+    static ArchiveAccess* active;
+    ArchiveAccess* next = nullptr;
+    std::wstring name;
+    BY_HANDLE_FILE_INFORMATION id = {};
+    bool has_id = false, writer = false, registered = false;
+
+    bool acquire(const wchar_t* path, bool write) {
+        DWORD length = GetFullPathNameW(path, 0, nullptr, nullptr);
+        if (!length) return false;
+        name.resize(length);
+        DWORD used = GetFullPathNameW(path, length, &name[0], nullptr);
+        if (!used || used >= length) return false;
+        name.resize(used);
+        HANDLE file = CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            has_id = GetFileInformationByHandle(file, &id) != 0;
+            CloseHandle(file);
+        }
+        writer = write;
+        AcquireSRWLockExclusive(&lock);
+        for (auto* p = active; p; p = p->next) {
+            bool same_id = has_id && p->has_id && id.dwVolumeSerialNumber == p->id.dwVolumeSerialNumber &&
+                id.nFileIndexHigh == p->id.nFileIndexHigh && id.nFileIndexLow == p->id.nFileIndexLow;
+            if ((writer || p->writer) && (same_id || CompareStringOrdinal(name.c_str(), -1, p->name.c_str(), -1, TRUE) == CSTR_EQUAL)) {
+                ReleaseSRWLockExclusive(&lock);
+                return false;
+            }
+        }
+        next = active;
+        active = this;
+        registered = true;
+        ReleaseSRWLockExclusive(&lock);
+        return true;
+    }
+    ~ArchiveAccess() {
+        if (!registered) return;
+        AcquireSRWLockExclusive(&lock);
+        auto** link = &active;
+        while (*link != this) link = &(*link)->next;
+        *link = next;
+        ReleaseSRWLockExclusive(&lock);
+    }
+};
+SRWLOCK ArchiveAccess::lock = SRWLOCK_INIT;
+ArchiveAccess* ArchiveAccess::active = nullptr;
 // global function pointer used for TC packer process update
 // -> only needed for PackFiles() (ProcessFile can get it by the "handle")
 thread_local tProcessDataProcW pending_pack_progress = nullptr;
@@ -2799,6 +2858,7 @@ private:
 ///////////////////////////////////////////////////////////////////////
 
 typedef struct _WRAPPER {
+    ArchiveAccess access;
 	WRAPPERdata* wrapperdata;
 	Jidac* jidac;
 	_WRAPPER(const wchar_t* arcname) {
@@ -5838,14 +5898,10 @@ bool mem_msg(HWND hDlg, char& mem_status1, char& mem_status2) {
 void memcheck(HWND hDlg, char& mem_status1, char& mem_status2) {
 	const int max_decompress_per_thread = clevel_mem[COMPRESSION_LEVELS - 1];
 	
-	static int sys_mem = 0;
-	
-	if(!sys_mem) {
-		MEMORYSTATUSEX mex;
-		mex.dwLength = sizeof(mex);
-		GlobalMemoryStatusEx(&mex);
-		sys_mem = static_cast<int>(mex.ullTotalPhys / 1024 / 1024);
-	}
+	MEMORYSTATUSEX mex = {};
+	mex.dwLength = sizeof(mex);
+	GlobalMemoryStatusEx(&mex);
+	const int sys_mem = static_cast<int>(mex.ullTotalPhys / 1024 / 1024);
 	
 	int rv;
 	if(hDlg)
@@ -6082,7 +6138,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
 			// Dialog title
-			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 2  \u00A9 2026-12-02 nr084").c_str());
+			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 3  \u00A9 2026-12-02 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 			std::wstringstream wss;
 			int ncpu = numberOfProcessors();
@@ -6256,7 +6312,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			break;
 		case WM_COMMAND:
             if (LOWORD(wParam) == IDC_ABOUT_ZPAQ) {
-                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 2\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 3\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
                 return TRUE;
             }
 			// do a memcheck whenever the comp.level, block size or thread number changed
@@ -6688,6 +6744,7 @@ bool background_msg() {
 //    since this would be extremely slow for larger block sizes (but is still optionally possible
 //    for TC's sync dirs function et.al.)
 wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
+    SettingsRead settings;
 	WRAPPER* wrapper = reinterpret_cast<WRAPPER*>(hArcData);
 	if(!wrapper)
 		return E_SMALL_BUF;
@@ -6840,7 +6897,12 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 
 // configure Packer
 wcx_export void __stdcall ConfigurePacker(HWND Parent, HINSTANCE DllInstance) {
-	g_hinst = DllInstance;
+	if (settings_read_depth || !TryAcquireSRWLockExclusive(&settings_lock)) {
+        MessageBoxW(Parent, L"Please reopen settings when the current operation finishes.", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    struct Unlock { Unlock() { ++settings_read_depth; } ~Unlock() { --settings_read_depth; ReleaseSRWLockExclusive(&settings_lock); } } unlock;
+    g_hinst = DllInstance;
 	INT_PTR nResult;
 	WORD id = IDD_OPTIONSDLG + (*languagemap)[LANG_ID_MARK].second[0] - FONT_MIN;
 	nResult = DialogBox(DllInstance, MAKEINTRESOURCE(id), Parent, (DLGPROC)OptionsDialogProc);
@@ -6850,13 +6912,14 @@ wcx_export void __stdcall ConfigurePacker(HWND Parent, HINSTANCE DllInstance) {
 }
 
 
-// Callbacks and configuration are shared across operations.
+// Each WCX job owns its callbacks and archive reservation.
 wcx_export int __stdcall GetBackgroundFlags() {
-	return 0;
+	return BACKGROUND_PACK | BACKGROUND_UNPACK;
 }
 
 
 wcx_export int __stdcall GetPackerCaps() {
+    SettingsRead settings;
 	// PK_CAPS_MODIFY so that we can overwrite existing files
 	return ((int)PK_CAPS_NEW | PK_CAPS_MODIFY | PK_CAPS_MULTIPLE | PK_CAPS_OPTIONS
 			| (TEXT_SEARCH ? (PK_CAPS_SEARCHTEXT) : (0)) | PK_CAPS_ENCRYPT);
@@ -6872,6 +6935,7 @@ wcx_export HANDLE __stdcall OpenArchive(tOpenArchiveData* ArchiveData) {
 
 // 
 wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
+    SettingsRead settings;
 	if(!g_full_version_last && BACKGROUND_WARNING && ArchiveData->OpenMode == PK_OM_EXTRACT) {
 		if(!background_msg()) {
 			ArchiveData->OpenResult = E_EABORTED;
@@ -6893,6 +6957,11 @@ wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
 	WRAPPER* wrapper = NULL;
 	try {
 		wrapper = new WRAPPER(ArchiveData->ArcName);
+        if (!wrapper->access.acquire(ArchiveData->ArcName, false)) {
+            delete wrapper;
+            ArchiveData->OpenResult = E_EOPEN;
+            return nullptr;
+        }
 	} catch (std::bad_alloc&) {
 		ArchiveData->OpenResult = E_NO_MEMORY;
 		return NULL;
@@ -7027,9 +7096,14 @@ wcx_export int __stdcall PackFiles(char* PackedFile, char* SubPath, char* SrcPat
 
 // 
 wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar_t* SrcPath, wchar_t* AddList, int Flags) {
+    SettingsRead settings;
 	WRAPPER* wrapper = NULL;
 	try {
 		wrapper = new WRAPPER(PackedFile);
+        if (!wrapper->access.acquire(PackedFile, true)) {
+            delete wrapper;
+            return E_EOPEN;
+        }
 	} catch (std::bad_alloc&) {
 		return E_NO_MEMORY;
 	}
@@ -7548,6 +7622,7 @@ wcx_export int __stdcall ProcessFile(HANDLE hArcData, int Operation, char* DestP
 
 // 
 wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* DestPath, wchar_t* DestName) {
+    SettingsRead settings;
 	WRAPPER* wrapper = reinterpret_cast<WRAPPER*>(hArcData);
 	if(!wrapper)
 		return E_SMALL_BUF;
@@ -7804,6 +7879,7 @@ wcx_export int __stdcall ReadHeaderEx(HANDLE hArcData, tHeaderDataEx* HeaderData
 
 // 
 wcx_export int __stdcall ReadHeaderExW(HANDLE hArcData, tHeaderDataExW* thw) {
+    SettingsRead settings;
 	WRAPPER* wrapper = reinterpret_cast<WRAPPER*>(hArcData);
 	// no reasonable errorcode for such occasion...
 	if(!wrapper)
@@ -7835,6 +7911,7 @@ wcx_export void __stdcall SetChangeVolProcW(HANDLE hArcData, tChangeVolProcW pCh
 // but TC guarantees to call it before any other operation;
 // if not being called before any other plug-in operation, the default options (incl. default language) will apply
 wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
+    SettingsRead settings;
 	// allow only one call per DLL load lifetime (reason: global option values need to stay at their defaults for
 	// possible ini key creation)
 	static char call_count = 0;
