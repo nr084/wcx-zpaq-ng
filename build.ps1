@@ -79,7 +79,7 @@ try {
     }
     if ($BenchmarkOptimization -or $TestPlatform) { return }
     New-Item -ItemType Directory -Force dist | Out-Null
-    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,package/GUIDE.en.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.11.zip -Force
+    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,package/GUIDE.ru.txt,package/GUIDE.en.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.12.zip -Force
 } finally {
     Pop-Location
 }

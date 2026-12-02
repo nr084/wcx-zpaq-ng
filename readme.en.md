@@ -2,11 +2,11 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. The classic engine in **2.11** is based on libzpaq **7.15**. The previous **2.00** release inherited libzpaq 7.06f from WCX ZPAQ 1.5.5. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. The classic engine in **2.12** is based on libzpaq **7.15**. The previous **2.00** release inherited libzpaq 7.06f from WCX ZPAQ 1.5.5. Compatibility with the existing ZPAQ archive format is a project requirement.
 
 ## Download and install
 
-1. Download [ZPAQ-ng-2.11.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.11/ZPAQ-ng-2.11.zip). The ZIP includes both x86 and x64 plugins.
+1. Download [ZPAQ-ng-2.12.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.12/ZPAQ-ng-2.12.zip). The ZIP includes both x86 and x64 plugins.
 2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
 3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
 4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
@@ -52,6 +52,7 @@ Total Commander can pack and unpack in the background. Operations on different a
 
 | Version | Changes |
 | --- | --- |
+| 2.12 | During background packing, the plugin reports a name when the file changes. During batch extraction it reports bytes and percentage without repeating file names. |
 | 2.11 | If a packing worker cannot start, the plugin joins the workers already running. The encoder and method are saved together. The method 6 tooltip appears only for zpaqfranz. All five language sections have been completed. |
 | 2.10 | When packing, select ZPAQ 7.15 (default) or zpaqfranz 66.1. Only zpaqfranz offers method 6 (m4.5) with additional contexts. Levels 0-5 are available with both encoders. Both modes use the same ZPAQ decoder and support appending to archives. |
 | 2.00 | Total byte progress during background packing and extraction. Improved I/O error handling and password cancellation. The About dialog shows the compiler, build date and GitHub homepage. |

@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.11 - 2026-12-02
+ZPAQ-ng 2.12 - 2026-12-02
 
 */
 
@@ -2524,21 +2524,15 @@ typedef struct _WRAPPERdata {
 		
 		bool cancel = gs_cancel(0, false) != 0;
 		
-		// nothing in queue -> just refresh dialog with the last string/state
-		if(!v_pdat.size()) {
-			// first refresh has still an empty queue -> show default message in 2nd line and set percentage accordingly
-			if(!last_display.length() && extract && !cancel)
-				last_display = L"\r\n" + (*languagemap)[1000].first;
-			if(!percentage && extract && !cancel)
-				percentage = -1000;
-			
+		// An idle poll must not announce another file.
+		if(v_pdat.empty()) {
 			// unclear if TC is able to return 0 (=canceled) again, after it returned it in the past
 			// -> we track it with a separate var
 			// -> show abort message in 2nd line in either case
 			if(cancel)
 				show_abort();
 			else {
-				cancel = progress_proc(const_cast<wchar_t*>(last_display.c_str()), percentage) == 0;
+				cancel = progress_proc(nullptr, percentage) == 0;
 				if(cancel)
 					gs_cancel(1, false); // increment counter
 			}
@@ -2561,18 +2555,12 @@ typedef struct _WRAPPERdata {
 			
 			int64_t ts = pd.ts;
 			int64_t td = pd.td;
-			// always reassign last_display
-			last_display = (pd.ws && pd.ws->length()) ? *(pd.ws) : last_display;
-			// never show empty string when extracting
-			// -> use last available string or show default message in 2nd line
-			// -> happens only if queue already has an entry on first refresh call
-			if(!last_display.length() && extract && !cancel)
-				last_display = L"\r\n" + (*languagemap)[1000].first;
-			
-			if (!extract) {
-                size_t suffix = last_display.find(L'\r');
-                if (suffix != std::wstring::npos) last_display.erase(suffix);
-                last_display += L"\r\n" + (*languagemap)[1005].first;
+            // A block or heartbeat can have no associated file. During batch extraction
+            // TC has already enumerated the selected entries through ProcessFileW.
+            wchar_t* name = nullptr;
+            if (!extract && pd.ws && !pd.ws->empty() && *pd.ws != last_display) {
+                last_display = *pd.ws;
+                name = &last_display[0];
             }
 			if(td > ts)
 				td = ts;
@@ -2587,11 +2575,12 @@ typedef struct _WRAPPERdata {
 			if(is_tmp_extract > 0)
 				percentage += 1000;
 			
-			// use the last available block statistics string if not empty
-			// (empty when option for block statistics is off, or no string received yet)
-			if(!extract && last_method.length())
-				last_display += L"\r\n(" + last_method + L")";
-			
+            std::wstring packing_label;
+            if (name) {
+                packing_label = last_display + L"\r\n" + (*languagemap)[1005].first;
+                if (!last_method.empty()) packing_label += L"\r\n(" + last_method + L")";
+                name = &packing_label[0];
+            }
 			if(cancel)
 				show_abort();
 			else {
@@ -2601,7 +2590,7 @@ typedef struct _WRAPPERdata {
                     cancel = progress_proc(nullptr, bytes) == 0;
                 }
                 if (!cancel)
-                    cancel = progress_proc(const_cast<wchar_t*>(last_display.c_str()), percentage) == 0;
+                    cancel = progress_proc(name, percentage) == 0;
 				if(cancel)
 					gs_cancel(1, false); // increment counter
 			}
@@ -3725,7 +3714,7 @@ int Jidac::add_bg() {
 		wdat->show_progress();
 		if (state == WAIT_OBJECT_0 + 1) {
 			if (wdat->progress_proc && !wdat->gs_cancel() &&
-				!wdat->progress_proc(&(*languagemap)[1004].first[0], -100))
+				!wdat->progress_proc(nullptr, -100))
 				wdat->gs_cancel(1);
 			SetEvent(wdat->commit_allowed);
 			WaitForSingleObject(h_add, INFINITE);
@@ -7023,7 +7012,7 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 		if(wrapper->wrapperdata->progress_proc) {
 			wrapper->wrapperdata->last_wstring = L"\r\n";
 			wrapper->wrapperdata->last_wstring += (*languagemap)[1001].first;
-			wrapper->wrapperdata->progress_proc(const_cast<wchar_t*>(wrapper->wrapperdata->last_wstring.c_str()), -1000);
+			wrapper->wrapperdata->progress_proc(nullptr, 0);
 		}
 		
 		std::wstring wes;
@@ -7316,11 +7305,11 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	wrapper->wrapperdata->progress_proc = pending_pack_progress;
 	
 	if (wrapper->wrapperdata->progress_proc &&
-		!wrapper->wrapperdata->progress_proc(&(*languagemap)[1006].first[0], 0)) {
+		!wrapper->wrapperdata->progress_proc(nullptr, 0)) {
 		delete wrapper;
 		return E_EABORTED;
 	}
-	wrapper->wrapperdata->last_display = (*languagemap)[1005].first;
+	wrapper->wrapperdata->last_display.clear();
 	std::deque<PACKdat>& v = wrapper->wrapperdata->packlist;
 	
 	
@@ -7853,20 +7842,13 @@ wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* D
 	
 	WRAPPERdata& wdat = *(wrapper->wrapperdata);
 	
-	bool last_was_dir = wdat.last_wstring[wdat.last_wstring.length() - 1] == L'\\';
-	
-	if(wdat.extract) {
-		wdat.last_wstring += L"\r\n" + (*languagemap)[1000].first;
-		if(wdat.progress_proc) {
-			bool canceled = wdat.progress_proc(const_cast<wchar_t*>(wdat.last_wstring.c_str()), -1000) == 0;
-			if(canceled)
-				wdat.canceled++;
-		}
-	}
+	bool last_was_dir = !wdat.last_wstring.empty() && wdat.last_wstring.back() == L'\\';
 	
 	if(Operation == PK_SKIP)
 		return 0;
-	
+	if (wdat.extract && wdat.progress_proc && !wdat.progress_proc(nullptr, 0))
+		++wdat.canceled;
+
 	bool test = Operation == PK_TEST;
 	
 	

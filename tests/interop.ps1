@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,6)][int]$Level=1, [switch]$Franz, [switch]$EngineSwitch, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform, [switch]$Recovery, [switch]$MeasureMemory, [string]$TipLanguage, [switch]$ProfileSaveFailure)
+﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,6)][int]$Level=1, [switch]$Franz, [switch]$EngineSwitch, [switch]$Mirror, [switch]$Benchmark, [ValidateSet('Mixed','Text','Binary')][string]$Workload='Mixed', [ValidateRange(1,16)][int]$Workers=1, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$BatchProgress, [switch]$ParallelProgress, [ValidateRange(1,1024)][int]$MiBPerFile=48, [switch]$History, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform, [switch]$Recovery, [switch]$MeasureMemory, [string]$TipLanguage, [switch]$ProfileSaveFailure)
 $ErrorActionPreference = 'Stop'
 if ($Level -eq 6 -and !$Franz) {throw "Method 6 requires zpaqfranz"}
 $referenceLevel = [Math]::Min(5,$Level)
@@ -53,9 +53,12 @@ public static partial class Wcx {
         return canceled ? 0 : 1;
     };
     public static long processedBytes;
+    public static int namedUpdates;
+    public static bool invalidByteUpdate;
     public static int byteUpdates;
     public static Progress progress = delegate(IntPtr filename,int size) {
-        if(size>0) {processedBytes+=size;byteUpdates++;}
+        if(filename!=IntPtr.Zero) namedUpdates++;
+        if(size>0) {processedBytes+=size;byteUpdates++;if(filename!=IntPtr.Zero) invalidByteUpdate=true;}
         return 1;
     };
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern void SetProcessDataProcW(IntPtr archive, Progress callback);
@@ -68,6 +71,7 @@ public static partial class Wcx {
     [DllImport("kernel32", ExactSpelling=true, CharSet=CharSet.Ansi)] public static extern IntPtr GetProcAddress(IntPtr dll, string name);
 }
 $(Get-Content "$PSScriptRoot/scenario-api.cs" -Raw)
+$(Get-Content "$PSScriptRoot/parallel-progress.cs" -Raw)
 "@)
 $module = [Wcx]::LoadLibraryW($Plugin)
 foreach ($export in (Get-Content "$PSScriptRoot/../src/wcx_zpaq.def" | Select-Object -Skip 1)) {
@@ -100,6 +104,7 @@ try {
     $ini = Join-Path $work 'test.ini'
     $settings = @('[ZPAQ]', "CompressionLevel=$Level", "FranzEncoder=$([int]$Franz.IsPresent)", "Threads=$Workers", 'MemoryWarning=0')
     if ($TestPlatform -or $BatchProgress -or $LargeFile) { $settings += 'SupportTextSearch=0' }
+    if ($ParallelProgress) { $settings += 'SupportTextSearch=0','BackgroundOpWarning=0' }
     if ($TipLanguage) { $settings += "Language=$TipLanguage" }
     if ($MeasureMemory) { $settings += "BlockSize=2" }
     if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
@@ -135,6 +140,7 @@ try {
         }
     }
     [Wcx]::PackSetDefaultParams([ref]$defaults)
+    if ($ParallelProgress) { [Wcx]::Stress($work.FullName,$MiBPerFile); return }
     if ($ProfileFormat) {
         [Wcx]::CheckDialogLayouts($module)
         [Wcx]::CheckAbout($module)
@@ -270,8 +276,11 @@ try {
     if ($BatchProgress) {
         $size = ($names | ForEach-Object {(Get-Item $_).Length} | Measure-Object -Sum).Sum
         if ([Wcx]::processedBytes -ne $size) {throw "Packing progress $([Wcx]::processedBytes) expected $size"}
+        if ([Wcx]::invalidByteUpdate) {throw "Byte progress announced a file during packing"}
+        [Wcx]::namedUpdates=0
         [Wcx]::processedBytes=0
         Extract-Wcx $packed (Join-Path $work 'via-wcx')
+        if ([Wcx]::namedUpdates -ne 0) {throw "Batch extraction announced files already enumerated by TC"}
         if ([Wcx]::processedBytes -ne $size) {throw "Batch extraction progress $([Wcx]::processedBytes) expected $size"}
         Write-Output "PASS $Plugin batch WCX packing and extraction reported $size bytes each"
         return
