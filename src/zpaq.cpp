@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.00 beta - 2026-12-02
+ZPAQ-ng 2.00 beta 2 - 2026-12-02
 
 */
 
@@ -262,7 +262,7 @@ CSEX csex = NULL;
 
 // global function pointer used for TC packer process update
 // -> only needed for PackFiles() (ProcessFile can get it by the "handle")
-tProcessDataProcW g_ProcessDataProc;
+thread_local tProcessDataProcW pending_pack_progress = nullptr;
 
 HINSTANCE g_hInstance = NULL;
 
@@ -312,7 +312,7 @@ int bg_threads = 0;
 int bg_mem = 0;
 // remember globally which version to use for optional full version extraction,
 // since there's no other decent/non-global way to pass it when opening an archive
-size_t g_full_version_last = 0;
+thread_local size_t g_full_version_last = 0;
 
 // global options
 bool ALL_VERSIONS = false;
@@ -347,7 +347,7 @@ std::wstring* CUSTOM_VNAME;
 std::wstring* CUSTOM_CNAME;
 std::wstring* CUSTOM_UNAME;
 
-char ININAME[sizeof(PackDefaultParamStruct().DefaultIniName) / sizeof(char)];
+std::wstring ini_path;
 /////////////////////////////
 // end global variables
 /////////////////////////////
@@ -359,40 +359,40 @@ const int clevel_mem[COMPRESSION_LEVELS] = { 64, 128, 450, 450, 550, 850 };
 
 const short LANG_ID_MARK = -1;
 
-const char PREFERREDSECNAME[] = "ZPAQ";
-const char PREFERREDKEYNAME_CLEVEL[] = "CompressionLevel";
-const char PREFERREDKEYNAME_BLOCKSIZE[] = "BlockSize";
-const char PREFERREDKEYNAME_BLOCK_SIZE_OVR[] = "BlockSizeOvr";
-const char PREFERREDKEYNAME_THREADS[] = "Threads";
-const char PREFERREDKEYNAME_ALLVERSIONS[] = "ShowAllVersions";
-const char PREFERREDKEYNAME_ALLVERSIONSDATES[] = "ShowVersionsAsDate";
-const char PREFERREDKEYNAME_DEFAULTVIEW[] = "ShowArchiveDefaultView";
-const char PREFERREDKEYNAME_DEFAULTVIEW_DELETED[] = "DefaultViewIncludeDeleted";
-const char PREFERREDKEYNAME_FORCEADDIDENTICAL[] = "ForceAddIdenticalFiles";
-const char PREFERREDKEYNAME_STORELETTERS[] = "StoreDriveLetters";
-const char PREFERREDKEYNAME_MEMORYWARNING[] = "MemoryWarning";
-const char PREFERREDKEYNAME_BACKGROUNDWARNING[] = "BackgroundOpWarning";
-const char PREFERREDKEYNAME_MASKEMPTY[] = "MaskEmptyVersions";
-const char PREFERREDKEYNAME_MASKLETTERS[] = "MaskDriveLetters";
-const char PREFERREDKEYNAME_SETDIRDATES[] = "SetDirDates";
-const char PREFERREDKEYNAME_SAVEADS[] = "StoreAds";
-const char PREFERREDKEYNAME_RESTOREADS[] = "ExtractAds";
-const char PREFERREDKEYNAME_REMEMBER_PW[] = "RememberPassword";
-const char PREFERREDKEYNAME_MPART_DIGITS[] = "MultiPartDigits";
-const char PREFERREDKEYNAME_KEEP_DELETED[] = "KeepDeletedFiles";
-const char PREFERREDKEYNAME_USE_ROLLBACK[] = "RollbackSupport";
-const char PREFERREDKEYNAME_PACK_DISCARD[] = "DiscardPackAbort";
-const char PREFERREDKEYNAME_COMP_BLOCK_STATS[] = "CompressionBlockStats";
-const char PREFERREDKEYNAME_COLOR1[] = "Color1";
-const char PREFERREDKEYNAME_COLOR2[] = "Color2";
-const char PREFERREDKEYNAME_LANGUAGE[] = "Language";
-const char PREFERREDKEYNAME_DATESTRING[] = "VersionsDateString";
-const char PREFERREDKEYNAME_DEFAULTVIEWSTRING[] = "DefaultViewDirName";
-const char PREFERREDKEYNAME_UNTILSTRING[] = "CustomUntilDirName";
-const char PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING[] = "CustomUntilListing";
-const char PREFERREDKEYNAME_FULL_STATE_EXTRACT[] = "FullStateExtraction";
-const char PREFERREDKEYNAME_ALWAYS_FULL_PATHS[] = "AlwaysStoreFullPaths";
-const char PREFERREDKEYNAME_TEXT_SEARCH[] = "SupportTextSearch";
+const wchar_t PREFERREDSECNAME[] = L"ZPAQ";
+const wchar_t PREFERREDKEYNAME_CLEVEL[] = L"CompressionLevel";
+const wchar_t PREFERREDKEYNAME_BLOCKSIZE[] = L"BlockSize";
+const wchar_t PREFERREDKEYNAME_BLOCK_SIZE_OVR[] = L"BlockSizeOvr";
+const wchar_t PREFERREDKEYNAME_THREADS[] = L"Threads";
+const wchar_t PREFERREDKEYNAME_ALLVERSIONS[] = L"ShowAllVersions";
+const wchar_t PREFERREDKEYNAME_ALLVERSIONSDATES[] = L"ShowVersionsAsDate";
+const wchar_t PREFERREDKEYNAME_DEFAULTVIEW[] = L"ShowArchiveDefaultView";
+const wchar_t PREFERREDKEYNAME_DEFAULTVIEW_DELETED[] = L"DefaultViewIncludeDeleted";
+const wchar_t PREFERREDKEYNAME_FORCEADDIDENTICAL[] = L"ForceAddIdenticalFiles";
+const wchar_t PREFERREDKEYNAME_STORELETTERS[] = L"StoreDriveLetters";
+const wchar_t PREFERREDKEYNAME_MEMORYWARNING[] = L"MemoryWarning";
+const wchar_t PREFERREDKEYNAME_BACKGROUNDWARNING[] = L"BackgroundOpWarning";
+const wchar_t PREFERREDKEYNAME_MASKEMPTY[] = L"MaskEmptyVersions";
+const wchar_t PREFERREDKEYNAME_MASKLETTERS[] = L"MaskDriveLetters";
+const wchar_t PREFERREDKEYNAME_SETDIRDATES[] = L"SetDirDates";
+const wchar_t PREFERREDKEYNAME_SAVEADS[] = L"StoreAds";
+const wchar_t PREFERREDKEYNAME_RESTOREADS[] = L"ExtractAds";
+const wchar_t PREFERREDKEYNAME_REMEMBER_PW[] = L"RememberPassword";
+const wchar_t PREFERREDKEYNAME_MPART_DIGITS[] = L"MultiPartDigits";
+const wchar_t PREFERREDKEYNAME_KEEP_DELETED[] = L"KeepDeletedFiles";
+const wchar_t PREFERREDKEYNAME_USE_ROLLBACK[] = L"RollbackSupport";
+const wchar_t PREFERREDKEYNAME_PACK_DISCARD[] = L"DiscardPackAbort";
+const wchar_t PREFERREDKEYNAME_COMP_BLOCK_STATS[] = L"CompressionBlockStats";
+const wchar_t PREFERREDKEYNAME_COLOR1[] = L"Color1";
+const wchar_t PREFERREDKEYNAME_COLOR2[] = L"Color2";
+const wchar_t PREFERREDKEYNAME_LANGUAGE[] = L"Language";
+const wchar_t PREFERREDKEYNAME_DATESTRING[] = L"VersionsDateString";
+const wchar_t PREFERREDKEYNAME_DEFAULTVIEWSTRING[] = L"DefaultViewDirName";
+const wchar_t PREFERREDKEYNAME_UNTILSTRING[] = L"CustomUntilDirName";
+const wchar_t PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING[] = L"CustomUntilListing";
+const wchar_t PREFERREDKEYNAME_FULL_STATE_EXTRACT[] = L"FullStateExtraction";
+const wchar_t PREFERREDKEYNAME_ALWAYS_FULL_PATHS[] = L"AlwaysStoreFullPaths";
+const wchar_t PREFERREDKEYNAME_TEXT_SEARCH[] = L"SupportTextSearch";
 
 const char DEFAULT_LANGUAGE[] = "(default)";
 const wchar_t DEFAULT_LANGUAGEW[] = L"(default)";
@@ -411,7 +411,7 @@ const wchar_t CUSTOMV_DEFAULT[] = L"$Y-$M-$D-$h-$m-$s";
 const wchar_t CUSTOMC_DEFAULT[] = L"00000000";
 const wchar_t CUSTOMU_DEFAULT[] = L"_Until";
 const char ENCODING_PROTECTION[] = "\xe4\xf6.do.not.remove";
-const char PREFERREDKEYNAME_ENCODING_PROTECTION[] = "SetEncoding";
+const wchar_t PREFERREDKEYNAME_ENCODING_PROTECTION[] = L"SetEncoding";
 /////////////////////////////
 // end WCX plug-in specific
 /////////////////////////////
@@ -437,26 +437,78 @@ const char PREFERREDKEYNAME_ENCODING_PROTECTION[] = "SetEncoding";
 /////////////////////////////// Misc //////////////////////////////////
 ///////////////////////////////////////////////////////////////////////
 
-void load_ini_key_bool(const char* section, bool& option, bool default_enabled = false) {
+void write_ini_ascii(const wchar_t* key, const char* text) {
+	std::wstring value(text, text + strlen(text));
+	if (!ini_path.empty()) WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
+}
+
+// Shared TC profiles may be ANSI. An ASCII representation keeps non-ASCII
+// values portable without rewriting unrelated sections in a different encoding.
+void write_ini_text(const wchar_t* key, const std::wstring& text) {
+	static const wchar_t digits[] = L"0123456789ABCDEF";
+	std::wstring value = text;
+	if (text.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _$-%.") != std::wstring::npos ||
+			text.compare(0, 9, L"zpaq-u16:") == 0) {
+		value = L"zpaq-u16:";
+		for (wchar_t c : text)
+			for (int shift = 12; shift >= 0; shift -= 4)
+				value += digits[(c >> shift) & 15];
+	}
+	if (!ini_path.empty()) WritePrivateProfileStringW(PREFERREDSECNAME, key, value.c_str(), ini_path.c_str());
+}
+
+std::wstring read_ini_text(const wchar_t* key, const CSimpleIniA& legacy) {
+	wchar_t buf[4096] = {};
+	GetPrivateProfileStringW(PREFERREDSECNAME, key, L"", buf, 4096, ini_path.c_str());
+	std::wstring value(buf);
+	if (value.compare(0, 9, L"zpaq-u16:") == 0 && (value.size()-9)%4 == 0) {
+		std::wstring decoded;
+		for (size_t i = 9; i < value.size(); i += 4) {
+			unsigned unit = 0;
+			for (size_t j = i; j < i+4; ++j) {
+				static const wchar_t digits[] = L"0123456789ABCDEF";
+				const wchar_t* digit = wcschr(digits, value[j]);
+				size_t n = digit ? static_cast<size_t>(digit-digits) : 16;
+				if (n > 15) return value;
+				unit = unit*16 + static_cast<unsigned>(n);
+			}
+			decoded += static_cast<wchar_t>(unit);
+		}
+		return decoded;
+	}
+	// 1.5.5 stored UTF-8 BOMs inside individual values of ANSI files.
+	std::string narrow_key(key, key + wcslen(key));
+	const char* raw = legacy.GetValue("ZPAQ", narrow_key.c_str(), "");
+	if (strlen(raw) >= 3 && memcmp(raw, U8BOM, 3) == 0) {
+		int length = static_cast<int>(strlen(raw+3));
+		int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw+3, length, nullptr, 0);
+		if (size) {
+			value.resize(size);
+			MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw+3, length, &value[0], size);
+		}
+	}
+	return value;
+}
+void load_ini_key_bool(const wchar_t* section, bool& option, bool default_enabled = false) {
 	const int DEFAULT_INI_INT = 0x0FFFFFFF;
 	char buf[256];
-	UINT option_int = GetPrivateProfileIntA(PREFERREDSECNAME, section, DEFAULT_INI_INT, ININAME);
+	UINT option_int = GetPrivateProfileIntW(PREFERREDSECNAME, section, DEFAULT_INI_INT, ini_path.c_str());
 	option = (option_int == 1) || (default_enabled ? (option_int == DEFAULT_INI_INT) : (0));
 	// key n/a -> create default key
 	if(option_int == DEFAULT_INI_INT) {
 		sprintf(buf, "%u", default_enabled ? 1 : 0);
-		WritePrivateProfileStringA(PREFERREDSECNAME, section, buf, ININAME);
+		write_ini_ascii(section, buf);
 	}
 }
 
-void load_ini_key_int(const char* section, int* option, int limit_low, int limit_high, int default_int) {
+void load_ini_key_int(const wchar_t* section, int* option, int limit_low, int limit_high, int default_int) {
 	const int DEFAULT_INI_INT = 0x0FFFFFFF;
 	char buf[256];
-	int option_int = static_cast<int>(GetPrivateProfileIntA(PREFERREDSECNAME, section, DEFAULT_INI_INT, ININAME));
+	int option_int = static_cast<int>(GetPrivateProfileIntW(PREFERREDSECNAME, section, DEFAULT_INI_INT, ini_path.c_str()));
 	// key n/a -> create default key
 	if(option_int == DEFAULT_INI_INT) {
 		sprintf(buf, "%d", default_int);
-		WritePrivateProfileStringA(PREFERREDSECNAME, section, buf, ININAME);
+		write_ini_ascii(section, buf);
 	}
 	else if(option_int >= limit_low && option_int <= limit_high)
 		*option = option_int;
@@ -531,7 +583,7 @@ bool multipart_check(std::wstring& in, bool pack, bool extract) {
 			archive_is_index = false;
 	}
 	for(size_t t = 0; t < dig_length && archive_is_one; t++) {
-		if(ws[dig_pos - dig_length + t] != (t ? L'0' : L'1'))
+		if(ws[dig_pos - dig_length + t] != (t + 1 == dig_length ? L'1' : L'0'))
 			archive_is_one = false;
 	}
 	
@@ -867,24 +919,12 @@ int get_dos_time(const int64_t date) {
 		return 0;
 	SYSTEMTIME st = { static_cast<WORD>(date/10000000000LL%10000), static_cast<WORD>(date/100000000%100), 0, static_cast<WORD>(date/1000000%100),
 		static_cast<WORD>(date/10000%100), static_cast<WORD>(date/100%100), static_cast<WORD>(date%100), 0 };
-	FILETIME ft;
-	if (!SystemTimeToFileTime(&st, &ft)) return 0;
-	
-	// note: zpaq.exe always stores GMT (utc) time internally (it got it
-	// from FILETIME, which always returns GMT), like many other packers do,
-	// but TC seems to expect the returned time stamps to be
-	// already adjusted to local time, including daylight saving time !
-	// alternative adjustment w/o daylight saving would be:
-	// FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime, SystemTimeToFileTime
-	FILETIME ft2;
-	if (!FileTimeToLocalFileTime(&ft, &ft2)) return 0;
-	
-	// that algorithm documented in TC's wcx guide
-	// ( (year - 1980) << 25 | month << 21 | day << 16 | hour << 11 | minute << 5 | second/2 )
-	// is exactly what a DosDateTime does
-	WORD w_date = 0;
-	WORD w_time = 0;
-	FileTimeToDosDateTime(&ft2, &w_date, &w_time);
+	SYSTEMTIME local = {};
+	if (!SystemTimeToTzSpecificLocalTime(nullptr, &st, &local)) return 0;
+	FILETIME local_filetime;
+	WORD w_date = 0, w_time = 0;
+	if (!SystemTimeToFileTime(&local, &local_filetime) ||
+		!FileTimeToDosDateTime(&local_filetime, &w_date, &w_time)) return 0;
 	unsigned int ft_shift = w_date;
 	ft_shift <<= 16;
 	return static_cast<int>(ft_shift | w_time);
@@ -1287,10 +1327,10 @@ public:
 					error("attempt to overwrite salt");
 				aes->encrypt(&buf[0], ptr, off);
 			}
-			WriteFile(out, &buf[0], ptr, &n, NULL);
-			if (ptr!=int(n))
+			const DWORD pending = ptr;
+			ptr = 0; // A failed or partial write must not be replayed by close().
+			if (!WriteFile(out, &buf[0], pending, &n, NULL) || n != pending)
 				error("write failed");
-			ptr=0;
 		}
 	}
 	
@@ -1325,8 +1365,9 @@ public:
 		else if (whence==SEEK_END)
 			whence=FILE_END;
 		flush();
-		LONG offhigh=pos>>32;
-		SetFilePointer(out, pos, &offhigh, whence);
+		LARGE_INTEGER distance;
+		distance.QuadPart = pos;
+		if (!SetFilePointerEx(out, distance, NULL, whence)) error("output seek failed");
 	}
 	
 	// get file pointer
@@ -1339,9 +1380,14 @@ public:
 	// Truncate file and move file pointer to end
 	void truncate(int64_t newsize=0) {
 		seek(newsize, SEEK_SET);
-		SetEndOfFile(out);
+		if (!SetEndOfFile(out)) error("output truncate failed");
 	}
 	
+	void sync() {
+		flush();
+		if (!FlushFileBuffers(out)) error("write failed while flushing archive");
+	}
+
 	// Close file and set date if not 0. Set attr if low byte is 'w'.
 	void close(int64_t date=0, int64_t attr=0) {
 		if (isopen()) {
@@ -1516,6 +1562,8 @@ public:
 		off+=n;
 	}
 	
+	void sync() { if (out.isopen()) out.sync(); }
+
 	// Close any open part
 	void close() {
 		if (out.isopen()) {
@@ -2276,6 +2324,15 @@ typedef struct _PROGRESSdat {
 
 
 typedef struct _WRAPPERdata {
+	const int thread_count = U_THREADS;
+	const int compression_level = U_CLEVEL;
+	const int block_size = U_BLOCKSIZE;
+	const bool force_compare = FORCE_ADD_IDENT;
+	const bool keep_unselected = KEEP_DELETED;
+	const bool all_versions = ALL_VERSIONS;
+	const bool full_state = FULL_STATE_EXTRACT;
+	HANDLE commit_requested = nullptr;
+	HANDLE commit_allowed = nullptr;
 	std::list<EXTRACTdat> extractlist;
 	std::deque<PACKdat> packlist;
 	std::deque<PROGRESSdat> v_pdat;
@@ -2333,6 +2390,8 @@ typedef struct _WRAPPERdata {
 		InitializeCriticalSection(&_csErrcollect);
 	}
 	~_WRAPPERdata() {
+		if (commit_requested) CloseHandle(commit_requested);
+		if (commit_allowed) CloseHandle(commit_allowed);
 		EnterCriticalSection(&_csCancel);
 		LeaveCriticalSection(&_csCancel);
 		DeleteCriticalSection(&_csCancel);
@@ -2421,6 +2480,7 @@ typedef struct _WRAPPERdata {
 			if(!last_display.length() && extract && !cancel)
 				last_display = L"\r\n" + (*languagemap)[1000].first;
 			
+			if (!extract) last_display += L"\r\n" + (*languagemap)[1005].first;
 			if(td > ts)
 				td = ts;
 			float f = ((td*100.0f) / (ts+0.5f)) + 0.5f + 1000;
@@ -3552,17 +3612,26 @@ struct WriterPair: public libzpaq::Writer {
 };
 
 int Jidac::add_bg() {
+	wdat->commit_requested = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	wdat->commit_allowed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	if (!wdat->commit_requested || !wdat->commit_allowed)
+		error("Cannot create archive commit events");
 	HANDLE h_add = CreateThread(NULL, 0, add_bg_procedure, this, 0, NULL);
-	if(!h_add)
-		return 1;
-	bool finished = false;
-	while(!finished) {
-		finished = WaitForSingleObjectEx(h_add, 100, TRUE) == WAIT_OBJECT_0;
-		// refresh dialog every ~0.1 seconds
+	if (!h_add) return 1;
+	HANDLE events[] = {h_add, wdat->commit_requested};
+	for (;;) {
+		DWORD state = WaitForMultipleObjects(2, events, FALSE, 100);
+		if (state == WAIT_OBJECT_0) break;
 		wdat->show_progress();
+		if (state == WAIT_OBJECT_0 + 1) {
+			if (wdat->progress_proc && !wdat->gs_cancel() &&
+				!wdat->progress_proc(&(*languagemap)[1004].first[0], -100))
+				wdat->gs_cancel(1);
+			SetEvent(wdat->commit_allowed);
+			WaitForSingleObject(h_add, INFINITE);
+			break;
+		}
 	}
-	
-	
 	DWORD ret = 0;
 	bool ok = GetExitCodeThread(h_add, &ret) != 0;
 	CloseHandle(h_add);
@@ -3574,7 +3643,7 @@ int Jidac::add_bg() {
 	if(ret_s == -1) {
 		throw std::runtime_error(add_bg_exception_msg);
 	}
-	return (ok ? static_cast<int>(ret) : 0);
+	return (ok ? static_cast<int>(ret) : 1);
 }
 
 int Jidac::add_bg_wrapper() {
@@ -4115,7 +4184,9 @@ int Jidac::add() {
 		return 1;
 	}
 	// an error in a thread precedes a quick cancel
-	else if(wdat->PACK_DISCARD && canceled == c_state_file_end) {
+	else if(wdat->PACK_DISCARD && (canceled == c_state_file_end || wdat->gs_cancel())) {
+		out.truncate(header_pos);
+		if (wp.b) index.truncate(index_pos);
 		return errors>0;
 	}
 	
@@ -4238,6 +4309,14 @@ int Jidac::add() {
 	//printf("%d +added, %d -removed.\n", added, removed);
 	assert(is.size()==0);
 	
+	// The WCX caller drains queued progress and may cancel before publication.
+	SetEvent(wdat->commit_requested);
+	WaitForSingleObject(wdat->commit_allowed, INFINITE);
+	if (wdat->PACK_DISCARD && wdat->gs_cancel()) {
+		out.truncate(header_pos);
+		if (wp.b) index.truncate(index_pos);
+		return errors > 0;
+	}
 	// Back up and write the header
 	int64_t archive_end=0;
 	archive_end=out.tell();
@@ -4248,6 +4327,8 @@ int Jidac::add() {
 		archive_end=out.tell();
 	}
 	else {
+		out.sync();  // Persist the new blocks before marking the snapshot complete.
+		if (wp.b) index.sync();
 		out.seek(header_pos, SEEK_SET);
 		if (wp.b)
 			index.seek(index_pos, SEEK_SET);
@@ -4255,6 +4336,8 @@ int Jidac::add() {
 		if (wp.b)
 			writeJidacHeader(wp.b, date, 0, htsize);
 	}
+	out.sync();
+	if (wp.b) index.sync();
 	/*fflush(stdout);
 	fprintf(stderr, "\n%1.6f + (%1.6f -> %1.6f -> %1.6f) = %1.6f MB\n",
 		header_pos/1000000.0, total_size/1000000.0, dedupesize/1000000.0,
@@ -5494,11 +5577,11 @@ void Jidac::__pw(string* pw, bool cached = false, string* hash = NULL, bool afte
 
 int Jidac::__add(const char* _archive, const char* _method, const string& until) {
 	command = "-add";
-	force = FORCE_ADD_IDENT;
-	nodelete = KEEP_DELETED;
+	force = wdat->force_compare;
+	nodelete = wdat->keep_unselected;
 	all = 0; // important!
 	method = _method;
-	threads = U_THREADS;
+	threads = wdat->thread_count;
 	archive = _archive;
 	error_string.clear();
 	
@@ -5535,8 +5618,8 @@ int Jidac::__list(const char* _archive, tHeaderDataExW* thw) {
 		command = "-list";
 		// prevent listing all versions when extracting a full single version file tree (asked user)
 		// -> is already an recursive/own wcx interface call
-		all = (!wdat->self_call_until && ALL_VERSIONS) ? VERSION_DIGITS : 0;
-		threads = U_THREADS;
+		all = (!wdat->self_call_until && wdat->all_versions) ? VERSION_DIGITS : 0;
+		threads = wdat->thread_count;
 		archive = _archive;
 		error_string.clear();
 		
@@ -5598,7 +5681,7 @@ int Jidac::__list(const char* _archive, tHeaderDataExW* thw) {
 bool Jidac::__list_vcompare(const char* _archive, const std::wstring& SubPath, std::string& v_found) {
 	command = "-list";
 	all = VERSION_DIGITS; // always open archive with it !!
-	threads = U_THREADS;
+	threads = wdat->thread_count;
 	archive = _archive;
 	error_string.clear();
 	
@@ -5999,7 +6082,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 		case WM_INITDIALOG: {
 			translate_dialog(hDlg, false);
 			// Dialog title
-			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta  \u00A9 2026-12-02 nr084").c_str());
+			SetWindowText(hDlg, ((*languagemap)[60].first + L" | ZPAQ-ng 2.00 beta 2  \u00A9 2026-12-02 nr084").c_str());
 			hBrush = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 			std::wstringstream wss;
 			int ncpu = numberOfProcessors();
@@ -6173,7 +6256,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 			break;
 		case WM_COMMAND:
             if (LOWORD(wParam) == IDC_ABOUT_ZPAQ) {
-                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(hDlg, L"ZPAQ-ng 2.00 beta 2\n\u00A9 2026-12-02 nr084\n\nOriginal WCX: Michael Loster (milo1012)\nZPAQ 7.07: Matt Mahoney", L"ZPAQ-ng", MB_OK | MB_ICONINFORMATION);
                 return TRUE;
             }
 			// do a memcheck whenever the comp.level, block size or thread number changed
@@ -6241,7 +6324,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					int i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_clevel, CB_GETCURSEL , 0, 0));
 					if(i != U_CLEVEL) {
 						ss << i;
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_CLEVEL, ss.str().c_str(), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_CLEVEL, ss.str().c_str());
 						U_CLEVEL = i;
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_block, CB_GETCURSEL , 0, 0));
@@ -6250,14 +6333,14 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					if(i != U_BLOCKSIZE) {
 						ss.str(string());
 						ss << (/*(BLOCK_SIZE_OVR && (i > BLOCK_SIZE_MAX)) ? BLOCK_SIZE_MAX :*/ i);
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, ss.str().c_str(), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_BLOCKSIZE, ss.str().c_str());
 						U_BLOCKSIZE = i;
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_threads, CB_GETCURSEL , 0, 0));
 					if(++i != U_THREADS) {
 						ss.str(string());
 						ss << i;
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_THREADS, ss.str().c_str(), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_THREADS, ss.str().c_str());
 						U_THREADS = i;
 					}
 					size_t j = static_cast<size_t>(SendDlgItemMessage(hDlg, COMBO_mp, CB_GETCURSEL , 0, 0));
@@ -6266,120 +6349,120 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					if(j != MPART_DIGITS) {
 						ss.str(string());
 						ss << j;
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_MPART_DIGITS, ss.str().c_str(), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_MPART_DIGITS, ss.str().c_str());
 						MPART_DIGITS = j;
 					}
 					bool b = SendDlgItemMessage(hDlg, CHECK_allversions, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_ALLVERSIONS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_ALLVERSIONS, (b ? "1" : "0"));
 						ALL_VERSIONS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_versionsasdate, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_DATES) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_ALLVERSIONSDATES, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_ALLVERSIONSDATES, (b ? "1" : "0"));
 						ALL_VERSIONS_DATES = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_defaultviewdir, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_CDIR) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DEFAULTVIEW, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_DEFAULTVIEW, (b ? "1" : "0"));
 						ALL_VERSIONS_CDIR = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_defaultviewdeleted, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALL_VERSIONS_CDIR_DELETED) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DEFAULTVIEW_DELETED, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_DEFAULTVIEW_DELETED, (b ? "1" : "0"));
 						ALL_VERSIONS_CDIR_DELETED = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_skipempty, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != MASK_EMPTY) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_MASKEMPTY, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_MASKEMPTY, (b ? "1" : "0"));
 						MASK_EMPTY = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_forceadd, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != FORCE_ADD_IDENT) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_FORCEADDIDENTICAL, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_FORCEADDIDENTICAL, (b ? "1" : "0"));
 						FORCE_ADD_IDENT = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storeletters, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != STORE_LETTERS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_STORELETTERS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_STORELETTERS, (b ? "1" : "0"));
 						STORE_LETTERS = b;
 					}
 					//b = SendDlgItemMessage(hDlg, CHECK_warnmemory, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					b = memory_warning_tmp;
 					if(b != MEMORY_WARNING) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_MEMORYWARNING, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_MEMORYWARNING, (b ? "1" : "0"));
 						MEMORY_WARNING = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_warnbgops, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != BACKGROUND_WARNING) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_BACKGROUNDWARNING, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_BACKGROUNDWARNING, (b ? "1" : "0"));
 						BACKGROUND_WARNING = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_skipletters, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != MASK_LETTERS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_MASKLETTERS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_MASKLETTERS, (b ? "1" : "0"));
 						MASK_LETTERS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_textsearch, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != TEXT_SEARCH) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_TEXT_SEARCH, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_TEXT_SEARCH, (b ? "1" : "0"));
 						TEXT_SEARCH = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_dirdates, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != SET_DIR_DATES) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_SETDIRDATES, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_SETDIRDATES, (b ? "1" : "0"));
 						SET_DIR_DATES = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storeads, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != SAVE_ADS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_SAVEADS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_SAVEADS, (b ? "1" : "0"));
 						SAVE_ADS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_extractads, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != RESTORE_ADS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_RESTOREADS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_RESTOREADS, (b ? "1" : "0"));
 						RESTORE_ADS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_fullstateextract, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != FULL_STATE_EXTRACT) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_FULL_STATE_EXTRACT, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_FULL_STATE_EXTRACT, (b ? "1" : "0"));
 						FULL_STATE_EXTRACT = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_keepdeleted, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != KEEP_DELETED) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_KEEP_DELETED, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_KEEP_DELETED, (b ? "1" : "0"));
 						KEEP_DELETED = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_storefullpath, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != ALWAYS_FULL_PATHS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_ALWAYS_FULL_PATHS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_ALWAYS_FULL_PATHS, (b ? "1" : "0"));
 						ALWAYS_FULL_PATHS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_rollbacksupport, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != USE_ROLLBACK) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_USE_ROLLBACK, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_USE_ROLLBACK, (b ? "1" : "0"));
 						USE_ROLLBACK = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_packdiscard, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != PACK_DISCARD) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_PACK_DISCARD, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_PACK_DISCARD, (b ? "1" : "0"));
 						PACK_DISCARD = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_blockstats, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if(b != COMP_BLOCK_STATS) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_COMP_BLOCK_STATS, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_COMP_BLOCK_STATS, (b ? "1" : "0"));
 						COMP_BLOCK_STATS = b;
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_customuntil, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if((b && !CUSTOM_UNTIL_LISTING) || (!b && CUSTOM_UNTIL_LISTING)) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_CUSTOM_UNTIL_LISTING, (b ? "1" : "0"));
 						CUSTOM_UNTIL_LISTING = b ? 1 : 0;
 						// no need to clear cache for -until listing
 						// -> last entry may still be valid when option re-enabled
 					}
 					b = SendDlgItemMessage(hDlg, CHECK_rememberpw, BM_GETCHECK, 0, 0) == BST_CHECKED;
 					if((b && !REMEMBER_PW) || (!b && REMEMBER_PW)) {
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_REMEMBER_PW, (b ? "1" : "0"), ININAME);
+						write_ini_ascii(PREFERREDKEYNAME_REMEMBER_PW, (b ? "1" : "0"));
 						REMEMBER_PW = b ? 1 : 0;
 						// clear cache in any case
 						string stmp;
@@ -6387,11 +6470,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 					}
 					i = static_cast<int>(SendDlgItemMessage(hDlg, COMBO_lang, CB_GETCURSEL , 0, 0));
 					if((*languages)[i][LANG_ID_MARK].first != (*languagemap)[LANG_ID_MARK].first) {
-						string s(U8BOM, sizeof(U8BOM));
-						wstr2str((*languages)[i][LANG_ID_MARK].first.c_str(), (*languages)[i][LANG_ID_MARK].first.length(), s, false);
-						if(!(*languages)[i][LANG_ID_MARK].first.compare(DEFAULT_LANGUAGEW))
-							s.clear();
-						WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_LANGUAGE, s.c_str(), ININAME);
+						write_ini_text(PREFERREDKEYNAME_LANGUAGE, (*languages)[i][LANG_ID_MARK].first == DEFAULT_LANGUAGEW ? L"" : (*languages)[i][LANG_ID_MARK].first);
 						*languagemap = (*languages)[i];
 					}
 					HWND hItem = GetDlgItem(hDlg, IDC_EDIT1);
@@ -6405,11 +6484,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 							ws = CUSTOMV_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_VNAME)) {
-							string s(U8BOM, sizeof(U8BOM));
-							wstr2str(ws.data(), ws.length(), s, false);
-							if(!ws.compare(CUSTOMV_DEFAULT))
-								s.clear();
-							WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DATESTRING, s.c_str(), ININAME);
+							write_ini_text(PREFERREDKEYNAME_DATESTRING, ws == CUSTOMV_DEFAULT ? L"" : ws);
 							*CUSTOM_VNAME = ws;
 						}
 						delete[] buffer;
@@ -6426,11 +6501,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 							ws = CUSTOMC_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_CNAME)) {
-							string s(U8BOM, sizeof(U8BOM));
-							wstr2str(ws.data(), ws.length(), s, false);
-							if(!ws.compare(CUSTOMC_DEFAULT))
-								s.clear();
-							WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DEFAULTVIEWSTRING, s.c_str(), ININAME);
+							write_ini_text(PREFERREDKEYNAME_DEFAULTVIEWSTRING, ws == CUSTOMC_DEFAULT ? L"" : ws);
 							*CUSTOM_CNAME = ws;
 						}
 						delete[] buffer;
@@ -6446,11 +6517,7 @@ INT_PTR CALLBACK OptionsDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 							ws = CUSTOMU_DEFAULT;
 						custom_name_sweep(ws);
 						if(ws.compare(*CUSTOM_UNAME)) {
-							string s(U8BOM, sizeof(U8BOM));
-							wstr2str(ws.data(), ws.length(), s, false);
-							if(!ws.compare(CUSTOMU_DEFAULT))
-								s.clear();
-							WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_UNTILSTRING, s.c_str(), ININAME);
+							write_ini_text(PREFERREDKEYNAME_UNTILSTRING, ws == CUSTOMU_DEFAULT ? L"" : ws);
 							*CUSTOM_UNAME = ws;
 						}
 						delete[] buffer;
@@ -6484,8 +6551,10 @@ INT_PTR CALLBACK PwDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
 			//EnableWindow(GetDlgItem(hDlg, RADIO_pwoem), FALSE);
 			
 			string* pw_str = reinterpret_cast<string*>(lParam);
-			if(!pw_str || !pw_str->length())
+			if(!pw_str || !pw_str->length()) {
 				EndDialog(hDlg, 1);
+				return TRUE;
+			}
 			
 			SetWindowLongPtr(hDlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pw_str));
 			
@@ -6527,8 +6596,10 @@ INT_PTR CALLBACK PwDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
 					}
 					wchar_t* buffer;
 					buffer = new (std::nothrow) wchar_t[length1 + length2 + 2];
-					if(!buffer)
+					if(!buffer) {
 						EndDialog(hDlg, 1);
+						return TRUE;
+					}
 					wchar_t* buffer2 = buffer + length1 + 1;
 					
 					pw_str->clear();
@@ -6631,7 +6702,7 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 	}
 	
 	
-	if(!wrapper->wrapperdata->self_call_until && ALL_VERSIONS && FULL_STATE_EXTRACT && wrapper->wrapperdata->full_version_set.size() == 1) {
+	if(!wrapper->wrapperdata->self_call_until && wrapper->wrapperdata->all_versions && wrapper->wrapperdata->full_state && wrapper->wrapperdata->full_version_set.size() == 1) {
 		const std::wstring& dirname = wrapper->wrapperdata->full_version_map.find(*(wrapper->wrapperdata->full_version_set.begin()))->first;
 		if(wrapper->wrapperdata->full_version_map[dirname] == 0) {
 			const std::wstring& ws = wrapper->wrapperdata->extractlist.begin()->displayname;
@@ -6661,22 +6732,16 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 					str2wstr__(arc.data(), arc.length(), ws2);
 					ws2 += L'\0';
 					ArchiveData.ArcName = const_cast<wchar_t*>(ws2.data());
-					
-					bool BACKGROUND_WARNING_tmp = BACKGROUND_WARNING;
-					bool MEMORY_WARNING_tmp = MEMORY_WARNING;
-					BACKGROUND_WARNING = false;
-					MEMORY_WARNING = false;
+
 					WRAPPER* wrapper_new = NULL;
 					HANDLE* wrapper_new_h = reinterpret_cast<HANDLE*>(&wrapper_new);
 					// set flag to non-zero to open the archive in normal view (only showing latest version)
 					g_full_version_last = wrapper->wrapperdata->full_version_last;
 					*wrapper_new_h = OpenArchiveW(&ArchiveData);
-					if(!wrapper_new)
-						return E_SMALL_BUF;
-					BACKGROUND_WARNING = BACKGROUND_WARNING_tmp;
-					MEMORY_WARNING = MEMORY_WARNING_tmp;
+
 					// reset flag immediately to prevent any unwanted wrong future archive listing
 					g_full_version_last = 0;
+					if (!wrapper_new) { delete wrapper; return ArchiveData.OpenResult; }
 					
 					// important to copy the function pointer!
 					wrapper_new->wrapperdata->progress_proc = wrapper->wrapperdata->progress_proc;
@@ -6720,10 +6785,6 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 			delete wrapper;
 			return 0;
 		}
-		
-		// for some reason TC makes an additional call to SetProcessDataProcW()
-		//if(wrapper->wrapperdata->progress_proc != g_ProcessDataProc)
-			//wrapper->wrapperdata->progress_proc = g_ProcessDataProc;
 		if(wrapper->wrapperdata->progress_proc) {
 			wrapper->wrapperdata->last_wstring = L"\r\n";
 			wrapper->wrapperdata->last_wstring += (*languagemap)[1001].first;
@@ -6733,7 +6794,7 @@ wcx_export int __stdcall CloseArchive(HANDLE hArcData) {
 		std::wstring wes;
 		int errorcode = 0;
 		
-		int th = U_THREADS;
+		int th = wrapper->wrapperdata->thread_count;
 		int mem = th * clevel_mem[COMPRESSION_LEVELS - 1];
 		bg_op_check(th, mem, bg_set);
 		try {
@@ -6811,13 +6872,13 @@ wcx_export HANDLE __stdcall OpenArchive(tOpenArchiveData* ArchiveData) {
 
 // 
 wcx_export HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* ArchiveData) {
-	if(BACKGROUND_WARNING && ArchiveData->OpenMode == PK_OM_EXTRACT) {
+	if(!g_full_version_last && BACKGROUND_WARNING && ArchiveData->OpenMode == PK_OM_EXTRACT) {
 		if(!background_msg()) {
 			ArchiveData->OpenResult = E_EABORTED;
 			return NULL;
 		}
 	}
-	if(MEMORY_WARNING && ArchiveData->OpenMode == PK_OM_EXTRACT) {
+	if(!g_full_version_last && MEMORY_WARNING && ArchiveData->OpenMode == PK_OM_EXTRACT) {
 		char c[2];
 		memcheck(NULL, c[0], c[1]);
 		c[0] = 0;
@@ -6976,8 +7037,14 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	wrapper->wrapperdata->PACK_DISCARD = PACK_DISCARD;
 	wrapper->wrapperdata->COMP_BLOCK_STATS = COMP_BLOCK_STATS;
 	
-	wrapper->wrapperdata->progress_proc = g_ProcessDataProc;
+	wrapper->wrapperdata->progress_proc = pending_pack_progress;
 	
+	if (wrapper->wrapperdata->progress_proc &&
+		!wrapper->wrapperdata->progress_proc(&(*languagemap)[1003].first[0], 0)) {
+		delete wrapper;
+		return E_EABORTED;
+	}
+	wrapper->wrapperdata->last_display = (*languagemap)[1005].first;
 	std::deque<PACKdat>& v = wrapper->wrapperdata->packlist;
 	
 	
@@ -7322,9 +7389,9 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	
 	
 	std::stringstream ss_level;
-	ss_level << U_CLEVEL;
-	if(U_BLOCKSIZE != BLOCK_SIZE_DEFAULT)
-		ss_level << U_BLOCKSIZE;
+	ss_level << wrapper->wrapperdata->compression_level;
+	if(wrapper->wrapperdata->block_size != BLOCK_SIZE_DEFAULT)
+		ss_level << wrapper->wrapperdata->block_size;
 	
 	
 	
@@ -7351,8 +7418,8 @@ wcx_export int __stdcall PackFilesW(wchar_t* PackedFile, wchar_t* SubPath, wchar
 	}
 	
 	
-	int th = U_THREADS;
-	int mem = th * clevel_mem[U_CLEVEL];
+	int th = wrapper->wrapperdata->thread_count;
+	int mem = th * clevel_mem[wrapper->wrapperdata->compression_level];
 	bg_op_check(th, mem, bg_set);
 	
 	try {
@@ -7510,7 +7577,7 @@ wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* D
 	
 	
 	// until_dummy_count non-zero -> we just reported a dummy file in ReadHeaderEx
-	if(!wdat.self_call_until && ALL_VERSIONS && wdat.until_dummy_count) {
+	if(!wdat.self_call_until && wdat.all_versions && wdat.until_dummy_count) {
 		// ***************caching***************
 		// cache state of -until option for this archive
 		// (always last extracted dummy file number will be cached)
@@ -7551,7 +7618,7 @@ wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* D
 		// -> archives with only one version would get negative values (unsigned int wrap around)
 		//    due to not being incremented in list()
 		//    -> would never trigger anything in CloseArchive()
-		if(!wdat.self_call_until && ALL_VERSIONS && FULL_STATE_EXTRACT && wdat.full_version_set.size() < 2 && !last_was_dir) {
+		if(!wdat.self_call_until && wdat.all_versions && wdat.full_state && wdat.full_version_set.size() < 2 && !last_was_dir) {
 			std::wstring ws(wdat.last_wstring, 0, wdat.last_wstring.find_first_of(L'\\'));
 			wdat.full_version_map[ws] -= 1;
 			wdat.full_version_set.insert(ws);
@@ -7672,7 +7739,7 @@ wcx_export int __stdcall ProcessFileW(HANDLE hArcData, int Operation, wchar_t* D
 		std::wstring wes;
 		int errorcode = 0;
 		
-		int th = U_THREADS;
+		int th = wrapper->wrapperdata->thread_count;
 		int mem = th * clevel_mem[COMPRESSION_LEVELS - 1];
 		bg_op_check(th, mem, bg_set);
 		
@@ -7775,18 +7842,19 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 		return;
 	call_count++;
 	
-	ININAME[0] = 0;
-	DWORD attrib = GetFileAttributes((*dllpath + INI_FILENAME).c_str());
-	if(attrib != INVALID_FILE_ATTRIBUTES && !(attrib & FILE_ATTRIBUTE_DIRECTORY)) {
-		std::string s;
-		std::wstring ws = *dllpath + INI_FILENAME;
-		wstr2str(ws.data(), ws.length(), s, true);
-		if(s.length() < sizeof(ININAME)) // honor MAX_PATH limit -> discard custom ini location when exceeding it
-			memcpy(ININAME, s.c_str(), s.length() + 1);
+	ini_path = *dllpath + INI_FILENAME;
+	DWORD attributes = GetFileAttributesW(ini_path.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+		ini_path.clear();
+		if (dps && dps->DefaultIniName[0]) {
+			size_t length = 0;
+			while (length < sizeof(dps->DefaultIniName) && dps->DefaultIniName[length]) ++length;
+			str2wstr(dps->DefaultIniName, length, ini_path, true);
+		}
 	}
-	if(!(ININAME[0]) && dps && dps->DefaultIniName[0])
-		memcpy(ININAME, &dps->DefaultIniName, sizeof(ININAME));
 	
+	CSimpleIniA legacy_profile;
+	if (!ini_path.empty()) legacy_profile.LoadFile(ini_path.c_str());
 	load_ini_key_bool(PREFERREDKEYNAME_ALLVERSIONS, ALL_VERSIONS, ALL_VERSIONS);
 	load_ini_key_bool(PREFERREDKEYNAME_FORCEADDIDENTICAL, FORCE_ADD_IDENT, FORCE_ADD_IDENT);
 	load_ini_key_bool(PREFERREDKEYNAME_STORELETTERS, STORE_LETTERS, STORE_LETTERS);
@@ -7820,15 +7888,15 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 	load_ini_key_int(PREFERREDKEYNAME_CLEVEL, &U_CLEVEL, 0, COMPRESSION_LEVELS - 1, U_CLEVEL);
 	// **********
 	const int DEFAULT_INI_INT = 0x0FFFFFFF;
-	UINT option_int = GetPrivateProfileIntA(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, DEFAULT_INI_INT, ININAME);
+	UINT option_int = GetPrivateProfileIntW(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, DEFAULT_INI_INT, ini_path.c_str());
 	if(option_int == DEFAULT_INI_INT)
-		WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_BLOCKSIZE, BLOCK_SIZE_DEFAULT_STR, ININAME);
+		write_ini_ascii(PREFERREDKEYNAME_BLOCKSIZE, BLOCK_SIZE_DEFAULT_STR);
 	else if(option_int == BLOCK_SIZE_DEFAULT || (option_int >= 0 && option_int <= (BLOCK_SIZE_OVR ? BLOCK_SIZE_MAX_HIDDEN : BLOCK_SIZE_MAX)))
 		U_BLOCKSIZE = static_cast<int>(option_int);
 	// **********
-	option_int = GetPrivateProfileIntA(PREFERREDSECNAME, PREFERREDKEYNAME_MPART_DIGITS, DEFAULT_INI_INT, ININAME);
+	option_int = GetPrivateProfileIntW(PREFERREDSECNAME, PREFERREDKEYNAME_MPART_DIGITS, DEFAULT_INI_INT, ini_path.c_str());
 	if(option_int == DEFAULT_INI_INT)
-		WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_MPART_DIGITS, "0", ININAME);
+		write_ini_ascii(PREFERREDKEYNAME_MPART_DIGITS, "0");
 	else if(!option_int || (option_int >= MPART_DIGITS_MIN && option_int <= MPART_DIGITS_MAX))
 		MPART_DIGITS = static_cast<size_t>(option_int);
 	
@@ -7884,13 +7952,8 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 	
 	// check if language name from ini file is available
 	bool lang_found = false;
-	char buf[4096];
-	DWORD dw_len = 0;
-	dw_len = GetPrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_LANGUAGE, NULL, buf, sizeof(buf), ININAME);
-	bool is_u8 = dw_len > sizeof(U8BOM) && !memcmp(U8BOM, buf, sizeof(U8BOM));
-	if(is_u8 || dw_len) {
-		ws.clear();
-		str2wstr(buf + (is_u8 ? sizeof(U8BOM) : 0), strlen(buf) - (is_u8 ? sizeof(U8BOM) : 0), ws, !is_u8);
+	ws = read_ini_text(PREFERREDKEYNAME_LANGUAGE, legacy_profile);
+	if (!ws.empty()) {
 		size_t i = 0;
 		while(i < languages->size() && !lang_found) {
 			if(ws == (*languages)[i][LANG_ID_MARK].first)
@@ -7911,71 +7974,34 @@ wcx_export void __stdcall PackSetDefaultParams(PackDefaultParamStruct* dps) {
 	lmap_unescape(*languagemap, 5000, 6000);
 	
 	
-	dw_len = 0;
-	dw_len = GetPrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DATESTRING, NULL, buf, sizeof(buf), ININAME);
-	is_u8 = dw_len >= sizeof(U8BOM) && !memcmp(U8BOM, buf, sizeof(U8BOM));
-	// if case of empty string -> default string filled in dllmain will stay
-	if(is_u8 || dw_len) {
-		ws.clear();
-		str2wstr(buf + (is_u8 ? sizeof(U8BOM) : 0), strlen(buf) - (is_u8 ? sizeof(U8BOM) : 0), ws, !is_u8);
-		if(ws.length())
-			*CUSTOM_VNAME = ws;
-		custom_name_sweep(*CUSTOM_VNAME);
-	}
-	
-	dw_len = 0;
-	dw_len = GetPrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_DEFAULTVIEWSTRING, NULL, buf, sizeof(buf), ININAME);
-	is_u8 = dw_len >= sizeof(U8BOM) && !memcmp(U8BOM, buf, sizeof(U8BOM));
-	if(is_u8 || dw_len) {
-		ws.clear();
-		str2wstr(buf + (is_u8 ? sizeof(U8BOM) : 0), strlen(buf) - (is_u8 ? sizeof(U8BOM) : 0), ws, !is_u8);
-		if(ws.length())
-			*CUSTOM_CNAME = ws;
-		custom_name_sweep(*CUSTOM_CNAME);
-	}
-	
-	dw_len = 0;
-	dw_len = GetPrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_UNTILSTRING, NULL, buf, sizeof(buf), ININAME);
-	is_u8 = dw_len >= sizeof(U8BOM) && !memcmp(U8BOM, buf, sizeof(U8BOM));
-	if(is_u8 || dw_len) {
-		ws.clear();
-		str2wstr(buf + (is_u8 ? sizeof(U8BOM) : 0), strlen(buf) - (is_u8 ? sizeof(U8BOM) : 0), ws, !is_u8);
-		if(ws.length())
-			*CUSTOM_UNAME = ws;
-		custom_name_sweep(*CUSTOM_UNAME);
-	}
-	
-	// always write encoding protection key when it's not present (or was altered by user)
-	dw_len = 0;
-	dw_len = GetPrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_ENCODING_PROTECTION, NULL, buf, sizeof(buf), ININAME);
-	if(!(dw_len == (sizeof(ENCODING_PROTECTION) - 1) && !memcmp(ENCODING_PROTECTION, buf, dw_len)))
-		WritePrivateProfileStringA(PREFERREDSECNAME, PREFERREDKEYNAME_ENCODING_PROTECTION, ENCODING_PROTECTION, ININAME);
-	
+	auto load_directory_name = [&](const wchar_t* key, std::wstring& name) {
+		std::wstring saved = read_ini_text(key, legacy_profile);
+		if (!saved.empty()) {
+			custom_name_sweep(saved);
+			name.swap(saved);
+		}
+	};
+	load_directory_name(PREFERREDKEYNAME_DATESTRING, *CUSTOM_VNAME);
+	load_directory_name(PREFERREDKEYNAME_DEFAULTVIEWSTRING, *CUSTOM_CNAME);
+	load_directory_name(PREFERREDKEYNAME_UNTILSTRING, *CUSTOM_UNAME);
 }
 
 
 // dummy
 wcx_export void __stdcall SetProcessDataProc(HANDLE hArcData, tProcessDataProc pProcessDataProc) {
-	//g_ProcessDataProc = pProcessDataProc;
+
 	return;
 }
 
 
 // get the function pointer
 wcx_export void __stdcall SetProcessDataProcW(HANDLE hArcData, tProcessDataProcW pProcessDataProc) {
-	// check for a valid pointer to WRAPPER on heap (a "Handle"), or INVALID_HANDLE_VALUE otherwise
-	// -> INVALID_HANDLE_VALUE is defined as -1, or 0xFFFFFFFF (32-bit),
-	//    compatible WCX interfaces should honor this behavior
-	// reason: TC calls SetProcessDataProc for PackFiles, without previous call to
-	//   OpenArchive -> no valid hArcData available, we'd need to use it in a global pool instead
-	// note: this is a serious interference to thread safety, concerning GetBackgroundFlags() 
-	//   returned with BACKGROUND_PACK, since we must assume that the function pointer
-	//   will be different for each parallel packer operation
+	// TC registers packing callbacks on the calling thread before PackFilesW.
 	if(hArcData && hArcData != INVALID_HANDLE_VALUE) {
 		WRAPPER* wrapper = reinterpret_cast<WRAPPER*>(hArcData);
 		wrapper->wrapperdata->progress_proc = pProcessDataProc;
 	}
-	g_ProcessDataProc = pProcessDataProc;
+	else pending_pack_progress = pProcessDataProc;
 	return;
 }
 
@@ -7994,6 +8020,9 @@ wcx_export void __stdcall SetProcessDataProcW(HANDLE hArcData, tProcessDataProcW
 // it's probably not the best solution to hard-code all strings,
 // but using Windows string resources is quite cumbersome as well
 void language_prepare() {
+	(*languagemap)[1003] = str_pair(L"Collecting files");
+	(*languagemap)[1004] = str_pair(L"Finalizing snapshot");
+	(*languagemap)[1005] = str_pair(L"Writing archive data");
 	(*languagemap)[10] = str_pair(L"OK");
 	(*languagemap)[20] = str_pair(L"Cancel");
 	(*languagemap)[50] = str_pair(L"ZPAQ Password");
@@ -8010,7 +8039,7 @@ void language_prepare() {
 	(*languagemap)[123] = str_pair(L"OEM");
 	(*languagemap)[130] = str_pair(L"Enter a password (or cancel)!");
 	(*languagemap)[131] = str_pair(L"Passwords don't match!");
-	(*languagemap)[200] = str_pair(L"Packing");
+	(*languagemap)[200] = str_pair(L"Archive");
 	(*languagemap)[201] = str_pair(L"Compression method/level");
 	(*languagemap)[202] = str_pair(L"Force content compare for identical files");
 	(*languagemap)[203] = str_pair(L"Store drive letter / UNC name in path, when possible");
@@ -8030,7 +8059,7 @@ void language_prepare() {
 	(*languagemap)[218] = str_pair(L"Include deleted files");
 	(*languagemap)[219] = str_pair(L"Show dir for customizable \"-until\" archive view");
 	(*languagemap)[220] = str_pair(L"Threads");
-	(*languagemap)[230] = str_pair(L"Misc");
+	(*languagemap)[230] = str_pair(L"Advanced");
 	(*languagemap)[231] = str_pair(L"Warn about memory requirements");
 	(*languagemap)[232] = str_pair(L"Keep last used archive password in memory");
 	(*languagemap)[233] = str_pair(L"Support archive rollback when packing");
@@ -8039,7 +8068,7 @@ void language_prepare() {
 	(*languagemap)[236] = str_pair(L"Show block stats when packing");
 	(*languagemap)[250] = str_pair(L"Check \"Encrypt\" in \"Pack");
 	(*languagemap)[251] = str_pair(L"files\" to set password");
-	(*languagemap)[260] = str_pair(L"Archive view");
+	(*languagemap)[260] = str_pair(L"History");
 	(*languagemap)[261] = str_pair(L"Unpacking");
 	(*languagemap)[270] = str_pair(L"Support full archive state extraction");
 	(*languagemap)[271] = str_pair(L"Support content search in archives");

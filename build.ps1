@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('O2','O3')][string]$BenchmarkOptimization)
+param([ValidateSet('O2','O3')][string]$BenchmarkOptimization, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
 
 function Install-ReleaseAsset($asset, $directory, $executable) {
@@ -32,7 +32,7 @@ try {
         throw 'Cannot verify the latest stable LLVM release'
     }
     $version = $Matches[1]
-    $tools = (New-Item -ItemType Directory -Force build/tools).FullName
+    $tools = (New-Item -ItemType Directory -Force build/.tools).FullName
     $distribution = "clang+llvm-$version-x86_64-pc-windows-msvc"
     $clang = Join-Path $tools "$distribution/bin/clang++.exe"
     Install-ReleaseAsset ($llvm.assets | Where-Object name -eq "$distribution.tar.zst") $tools $clang
@@ -48,9 +48,11 @@ try {
     $windres = Join-Path $sdk 'bin/llvm-windres.exe'
     Install-ReleaseAsset ($mingw.assets | Where-Object name -eq "$sdkName.zip") $tools $windres
     $optimization = if ($BenchmarkOptimization) { $BenchmarkOptimization } else { 'O2' }
-    $output = if ($BenchmarkOptimization) { "build/bench-$optimization" } else { 'build' }
+    $output = if ($TestPlatform) { "build/test-platform" } elseif ($BenchmarkOptimization) { "build/bench-$optimization" } else { 'build' }
     New-Item -ItemType Directory -Force $output | Out-Null
     Write-Host "Clang $version (-$optimization), Windows UCRT SDK $($mingw.tag_name)"
+    $testFlags = @()
+    if ($TestPlatform) { $testFlags = @('-include','tests/test-platform.hpp') }
     foreach ($arch in 'x86_64','i686') {
         $target = "$arch-w64-mingw32"
         $name = if ($arch -eq 'i686') { 'zpaq.wcx' } else { 'zpaq.wcx64' }
@@ -59,12 +61,12 @@ try {
         & "$sdk/bin/$target-windres.exe" -I src -c 1252 src/wcx_zpaq.rc $resource
         if ($LASTEXITCODE) { throw "Resource compilation failed for $target" }
         $resourceDir = Join-Path $sdk "lib/clang/$($version.Split('.')[0])"
-        & $clang "--target=$target" "--sysroot=$targetRoot" "-resource-dir=$resourceDir" "-L$targetRoot/lib" "-isystem" "$sdk/include/c++/v1" "-idirafter" "$sdk/include" -stdlib=libc++ -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -std=c++14 "-$optimization" -s -DNDEBUG -DUNICODE -D_UNICODE -DNOMINMAX -shared -static '-Wl,--kill-at' src/zpaq.cpp src/libzpaq.cpp $resource -lgdi32 -luser32 -ladvapi32 -lcomctl32 -o "$output/$name"
+        & $clang @testFlags "--target=$target" "--sysroot=$targetRoot" "-resource-dir=$resourceDir" "-L$targetRoot/lib" "-isystem" "$sdk/include/c++/v1" "-idirafter" "$sdk/include" -stdlib=libc++ -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -std=c++14 "-$optimization" -s -DNDEBUG -DUNICODE -D_UNICODE -DNOMINMAX -shared -static '-Wl,--kill-at' src/zpaq.cpp src/libzpaq.cpp $resource -lgdi32 -luser32 -ladvapi32 -lcomctl32 -o "$output/$name"
         if ($LASTEXITCODE) { throw "Compilation failed for $target" }
     }
-    if ($BenchmarkOptimization) { return }
+    if ($BenchmarkOptimization -or $TestPlatform) { return }
     New-Item -ItemType Directory -Force dist | Out-Null
-    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,build/zpaq.wcx,build/zpaq.wcx64,package/NOTICE.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00-beta.zip -Force
+    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,build/zpaq.wcx,build/zpaq.wcx64,package/NOTICE.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00-beta.2.zip -Force
 } finally {
     Pop-Location
 }

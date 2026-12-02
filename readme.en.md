@@ -2,11 +2,14 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00 beta 2** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
 
-**[Download 2.00 beta for Windows x86 and x64](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta/ZPAQ-ng-2.00-beta.zip)**
+## Download and install
 
-Open the ZIP in Total Commander and confirm installation. Upgrades use the original `zpaq` directory and the filenames `zpaq.wcx` and `zpaq.wcx64`.
+1. Download [ZPAQ-ng-2.00-beta.2.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.2/ZPAQ-ng-2.00-beta.2.zip). The ZIP includes both x86 and x64 plugins.
+2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
+3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
+4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
 
 ![Total Commander displaying the history of Workshop-history.zpaq on the left and the source files on the right](assets/screenshots/history.png)
 
@@ -21,19 +24,25 @@ In a new profile, appending one file preserves the other entries in the current 
 
 ![ZPAQ-ng settings for compression level, worker threads, version display and extraction](assets/screenshots/settings.png)
 
-Under **Archive view**, enable **Show all archive versions** to browse history in a panel. Under **Packing**, choose the compression level and worker count. The dialog displays an estimate of memory use below these controls.
+Under **History**, enable **Show all archive versions** to browse history in a panel. Under **Archive**, choose the compression level and worker count. The dialog displays an estimate of memory use below these controls.
 
 </details>
+
+## Changes since WCX ZPAQ 1.5.5
+
+| Area | What's new in 2.00 beta 2 |
+| --- | --- |
+| Appending files | A fresh profile keeps unselected files in the current snapshot. If a write fails, the plugin reports the error and the previous snapshot remains accessible. |
+| Progress and cancellation | Progress identifies file collection, writing and finalization. Cancellation is checked before the new snapshot is committed. Each operation has its own progress callback. |
+| Settings | Archive, history and advanced options have dedicated groups. Dialogs at different font sizes share a common template. |
+| Unicode | Settings use the Windows Unicode API. Custom labels in a shared ANSI profile can travel between systems with different code pages. |
+| History and volumes | Volume number detection and the conversion of UTC snapshot timestamps to local panel time have been corrected. |
 
 ## Beta test coverage
 
 The plugin and the original zpaq 7.15 CLI took turns creating, updating and extracting archives. Tests on x86 and x64 cover levels 0–5, file replacement, recovery of the first snapshot and SHA-256 content checks. Filename tests include Cyrillic, CJK, Arabic, combining marks and supplementary Unicode characters.
 
 WCX operations run in the foreground in this beta. Compression within a single operation can use multiple worker threads.
-
-## Building
-
-Run `.\build.ps1` in PowerShell on x64 Windows. The build requires internet access, curl, tar and 7-Zip. Before each build the script retrieves the latest stable LLVM release and checks the actual `clang++` version. The installer ZIP is written to `dist`.
 
 ## Credits and license
 

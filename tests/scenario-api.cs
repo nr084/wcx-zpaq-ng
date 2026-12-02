@@ -1,0 +1,169 @@
+public static partial class Wcx {
+    [DllImport("kernel32")] static extern uint GetCurrentThreadId();
+    [DllImport("user32")] static extern bool EnumThreadWindows(uint id, EnumWindow callback, IntPtr context);
+    delegate bool EnumWindow(IntPtr window, IntPtr context);
+    [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern bool SetDlgItemText(IntPtr window, int id, string text);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr window, int message, IntPtr wparam, IntPtr lparam);
+
+    // Drive only the native password dialog belonging to this WCX test thread.
+    public static System.Threading.Tasks.Task EnterTestPassword(string password) {
+        uint thread = GetCurrentThreadId();
+        return System.Threading.Tasks.Task.Run(delegate {
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            bool done = false;
+            while (!done && deadline.ElapsedMilliseconds < 30000) {
+                EnumThreadWindows(thread, delegate(IntPtr window, IntPtr context) {
+                    if (GetDlgItem(window,1003) == IntPtr.Zero || GetDlgItem(window,1005) == IntPtr.Zero)
+                        return true;
+                    SetDlgItemText(window,1003,password);
+                    SetDlgItemText(window,1005,password);
+                    PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
+                    done = true;
+                    return false;
+                },IntPtr.Zero);
+                System.Threading.Thread.Sleep(15);
+            }
+            if (!done) throw new TimeoutException("WCX password prompt");
+        });
+    }
+
+    public static readonly System.Threading.ManualResetEventSlim packing = new System.Threading.ManualResetEventSlim();
+    public static readonly System.Threading.ManualResetEventSlim extracting = new System.Threading.ManualResetEventSlim();
+    public static Progress extractProgress = delegate { extracting.Set(); return 1; };
+    public static System.Threading.Tasks.Task<int> CancelWhileExtracting(string archive, string source, string file) {
+        return System.Threading.Tasks.Task.Run(delegate {
+            Progress stop = delegate {
+                packing.Set();
+                if (!extracting.Wait(15000)) throw new TimeoutException("Extraction callback");
+                return 0;
+            };
+            SetProcessDataProcW(new IntPtr(-1),stop);
+            int result = PackFilesW(archive,null,source,file+"\0\0",2);
+            GC.KeepAlive(stop);
+            return result;
+        });
+    }
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateDirectoryW(string path, IntPtr security);
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint attributes, IntPtr template);
+    [DllImport("kernel32",CharSet=CharSet.Unicode)] static extern bool DeleteFileW(string path);
+    [DllImport("kernel32",CharSet=CharSet.Unicode)] static extern bool RemoveDirectoryW(string path);
+    public static void CheckLongPath(string folder) {
+        string prefix = @"\\?\" + folder;
+        var dirs = new System.Collections.Generic.List<string>();
+        string relative = "";
+        for(int i=0;i<5;i++) {
+            if(i>0) relative += "\\";
+            relative += new string((char)(0x4e00+i),68);
+            string dir = prefix + "\\" + relative;
+            if(!CreateDirectoryW(dir,IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+            dirs.Add(dir);
+        }
+        relative += "\\sample.txt";
+        string full = prefix + "\\" + relative;
+        string archive = folder+"\\long.zpaq";
+        try {
+            using(var h=CreateFileW(full,0x40000000,0,IntPtr.Zero,2,128,IntPtr.Zero))
+            using(var s=new System.IO.FileStream(h,System.IO.FileAccess.Write)) s.WriteByte(84);
+            if(PackFilesW(archive,null,folder,relative+"\0\0",2)!=0) throw new Exception("Long path pack");
+            if(!DeleteFileW(full)) throw new System.ComponentModel.Win32Exception();
+            var data = new OpenData {archive=archive,mode=1};
+            IntPtr handle=OpenArchiveW(ref data);
+            if(handle==IntPtr.Zero) throw new Exception("Long path open");
+            IntPtr header=Marshal.AllocHGlobal(8192);
+            try {
+                SetProcessDataProcW(handle,progress);
+                bool found=false;
+                int status;
+                while((status=ReadHeaderExW(handle,header))==0) {
+                    string name=Marshal.PtrToStringUni(IntPtr.Add(header,2048));
+                    bool match=String.Equals(name,relative,StringComparison.Ordinal);
+                    if(ProcessFileW(handle,match?2:0,null,match?folder+"\\"+relative:null)!=0) throw new Exception("Long path extraction");
+                    found |= match;
+                }
+                if(status!=10 || !found) throw new Exception("Long path header mismatch");
+            } finally { Marshal.FreeHGlobal(header); if(CloseArchive(handle)!=0) throw new Exception("Long path close"); }
+            using(var h=CreateFileW(full,0x80000000,1,IntPtr.Zero,3,128,IntPtr.Zero))
+            using(var s=new System.IO.FileStream(h,System.IO.FileAccess.Read)) {
+                if(s.Length!=1 || s.ReadByte()!=84) throw new Exception("Long path contents");
+            }
+        } finally {
+            DeleteFileW(full);
+            dirs.Reverse();
+            foreach(string d in dirs) RemoveDirectoryW(d);
+        }
+    }    [DllImport("user32",CharSet=CharSet.Unicode)]
+    static extern uint GetDlgItemTextW(IntPtr window,int id,System.Text.StringBuilder text,int length);
+    public static void CheckProfile(IntPtr module,string expected,string updated) {
+        uint thread=GetCurrentThreadId();
+        string observed=null;
+        var observer=System.Threading.Tasks.Task.Run(delegate {
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(observed==null && clock.ElapsedMilliseconds<20000) {
+                EnumThreadWindows(thread,delegate(IntPtr window,IntPtr context) {
+                    if(GetDlgItem(window,1129)==IntPtr.Zero) return true;
+                    var text=new System.Text.StringBuilder(512);
+                    GetDlgItemTextW(window,1129,text,text.Capacity);
+                    observed=text.ToString();
+                    SetDlgItemText(window,1129,updated);
+                    PostMessage(window,0x111,new IntPtr(1),IntPtr.Zero);
+                    return false;
+                },IntPtr.Zero);
+                System.Threading.Thread.Sleep(10);
+            }
+        });
+        ConfigurePacker(IntPtr.Zero,module);
+        observer.Wait();
+        if(observed!=expected) throw new Exception("Displayed INI value differs: "+observed);
+    }
+
+    delegate IntPtr DialogProc(IntPtr window,uint message,IntPtr wp,IntPtr lp);
+    [StructLayout(LayoutKind.Sequential)] struct Rect {public int left,top,right,bottom;}
+    [DllImport("kernel32")] static extern IntPtr FindResourceW(IntPtr module,IntPtr id,IntPtr type);
+    [DllImport("kernel32")] static extern IntPtr LoadResource(IntPtr module,IntPtr resource);
+    [DllImport("kernel32")] static extern IntPtr LockResource(IntPtr resource);
+    [DllImport("kernel32")] static extern uint SizeofResource(IntPtr module,IntPtr resource);
+    [DllImport("user32")] static extern IntPtr CreateDialogIndirectParamW(IntPtr module,IntPtr template,IntPtr parent,DialogProc proc,IntPtr arg);
+    [DllImport("user32")] static extern bool DestroyWindow(IntPtr window);
+    [DllImport("user32")] static extern bool GetClientRect(IntPtr window,out Rect bounds);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window,out Rect bounds);
+    [DllImport("user32")] static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Rect rect,uint count);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr window,EnumWindow callback,IntPtr arg);
+    static int SkipResourceString(byte[] data,int at) {
+        if(BitConverter.ToUInt16(data,at)==65535) return at+4;
+        while(BitConverter.ToUInt16(data,at)!=0) at+=2;
+        return at+2;
+    }
+    public static void CheckDialogLayouts(IntPtr module) {
+        DialogProc proc=delegate {return IntPtr.Zero;};
+        foreach(int id in new int[]{101,102,103,104,110,111,112,113})
+        foreach(int scale in new int[]{125,150,200}) {
+            IntPtr res=FindResourceW(module,new IntPtr(id),new IntPtr(5));
+            if(res==IntPtr.Zero) throw new Exception("Missing dialog "+id);
+            byte[] data=new byte[SizeofResource(module,res)];
+            Marshal.Copy(LockResource(LoadResource(module,res)),data,0,data.Length);
+            int font=SkipResourceString(data,SkipResourceString(data,SkipResourceString(data,26)));
+            int size=BitConverter.ToUInt16(data,font);
+            Array.Copy(BitConverter.GetBytes((ushort)((size*scale+50)/100)),0,data,font,2);
+            // Exercise the dialog manager's font-based layout without changing desktop DPI.
+            Array.Copy(BitConverter.GetBytes(BitConverter.ToUInt32(data,12)&~0x10000000u),0,data,12,4);
+            var pinned=GCHandle.Alloc(data,GCHandleType.Pinned);
+            IntPtr window=IntPtr.Zero;
+            try {
+                window=CreateDialogIndirectParamW(module,pinned.AddrOfPinnedObject(),IntPtr.Zero,proc,IntPtr.Zero);
+                if(window==IntPtr.Zero) throw new Exception("Cannot instantiate dialog "+id);
+                Rect client;
+                GetClientRect(window,out client);
+                bool clipped=false;
+                EnumChildWindows(window,delegate(IntPtr child,IntPtr context) {
+                    Rect r; GetWindowRect(child,out r); MapWindowPoints(IntPtr.Zero,window,ref r,2);
+                    if(r.left<0 || r.top<0 || r.right>client.right+1 || r.bottom>client.bottom+1) clipped=true;
+                    return true;
+                },IntPtr.Zero);
+                if(clipped) throw new Exception("Control outside dialog "+id+" at "+scale+"%");
+            } finally { if(window!=IntPtr.Zero) DestroyWindow(window); pinned.Free(); }
+        }
+        GC.KeepAlive(proc);
+    }}

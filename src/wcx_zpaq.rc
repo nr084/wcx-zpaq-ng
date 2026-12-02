@@ -27,8 +27,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,0
- PRODUCTVERSION 2,0,0,0
+ FILEVERSION 2,0,0,2
+ PRODUCTVERSION 2,0,0,2
  FILEFLAGSMASK 0x17L
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -44,12 +44,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "ZPAQ file archiver plug-in for Total Commander - based on zpaq 7.07"
-            VALUE "FileVersion", "2.00 beta"
+            VALUE "FileVersion", "2.00 beta 2"
             VALUE "InternalName", "ZPAQ"
             VALUE "LegalCopyright", "© 2026-12-02 nr084; © 2015-17 milo1012"
             VALUE "OriginalFilename", "zpaq.wcx"
             VALUE "ProductName", "ZPAQ-ng for Total Commander"
-            VALUE "ProductVersion", "2.00 beta"
+            VALUE "ProductVersion", "2.00 beta 2"
         END
     END
     BLOCK "VarFileInfo"
@@ -90,553 +90,53 @@ END
 // Dialog
 //
 
-IDD_PWDIALOG DIALOGEX 0, 0, 180, 128
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Password"
-FONT 8, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    CTEXT           "Enter password for archive",STATIC_pwtext1,2,2,176,9
-    CTEXT           "",STATIC_pwtext2,2,12,176,9,SS_WORDELLIPSIS
-    CTEXT           "Password:",STATIC_pw1,2,22,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT1,68,25,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    CTEXT           "Repeat:",STATIC_pw2,2,46,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT2,68,47,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    GROUPBOX        "Password encoding",STATIC_pwencoding,4,68,172,38
-    CONTROL         "default UTF-8",RADIO_pwu8,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE | WS_GROUP | WS_TABSTOP,8,80,54,18
-    CONTROL         "ANSI",RADIO_pwansi,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,64,80,54,18
-    CONTROL         "OEM",RADIO_pwoem,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,120,80,54,18
-    DEFPUSHBUTTON   "OK",IDOK,3,111,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,111,50,14
-END
+#define ZPAQ_DIALOG_ID IDD_PWDIALOG
+#define ZPAQ_DIALOG_FONT 8
+#include "pwdialog.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_PWDIALOG9 DIALOGEX 0, 0, 180, 128
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Password"
-FONT 9, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    CTEXT           "Enter password for archive",STATIC_pwtext1,2,2,176,9
-    CTEXT           "",STATIC_pwtext2,2,12,176,9,SS_WORDELLIPSIS
-    CTEXT           "Password:",STATIC_pw1,2,22,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT1,68,25,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    CTEXT           "Repeat:",STATIC_pw2,2,46,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT2,68,47,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    GROUPBOX        "Password encoding",STATIC_pwencoding,4,68,172,38
-    CONTROL         "default UTF-8",RADIO_pwu8,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE | WS_GROUP | WS_TABSTOP,8,80,54,18
-    CONTROL         "ANSI",RADIO_pwansi,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,64,80,54,18
-    CONTROL         "OEM",RADIO_pwoem,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,120,80,54,18
-    DEFPUSHBUTTON   "OK",IDOK,3,111,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,111,50,14
-END
+#define ZPAQ_DIALOG_ID IDD_PWDIALOG9
+#define ZPAQ_DIALOG_FONT 9
+#include "pwdialog.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_PWDIALOG10 DIALOGEX 0, 0, 180, 128
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Password"
-FONT 10, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    CTEXT           "Enter password for archive",STATIC_pwtext1,2,2,176,9
-    CTEXT           "",STATIC_pwtext2,2,12,176,9,SS_WORDELLIPSIS
-    CTEXT           "Password:",STATIC_pw1,2,22,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT1,68,25,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    CTEXT           "Repeat:",STATIC_pw2,2,46,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT2,68,47,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    GROUPBOX        "Password encoding",STATIC_pwencoding,4,68,172,38
-    CONTROL         "default UTF-8",RADIO_pwu8,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE | WS_GROUP | WS_TABSTOP,8,80,54,18
-    CONTROL         "ANSI",RADIO_pwansi,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,64,80,54,18
-    CONTROL         "OEM",RADIO_pwoem,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,120,80,54,18
-    DEFPUSHBUTTON   "OK",IDOK,3,111,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,111,50,14
-END
+#define ZPAQ_DIALOG_ID IDD_PWDIALOG10
+#define ZPAQ_DIALOG_FONT 10
+#include "pwdialog.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_PWDIALOG11 DIALOGEX 0, 0, 180, 128
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Password"
-FONT 11, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    CTEXT           "Enter password for archive",STATIC_pwtext1,2,2,176,9
-    CTEXT           "",STATIC_pwtext2,2,12,176,9,SS_WORDELLIPSIS
-    CTEXT           "Password:",STATIC_pw1,2,22,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT1,68,25,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    CTEXT           "Repeat:",STATIC_pw2,2,46,64,18,SS_CENTERIMAGE
-    EDITTEXT        IDC_PWEDIT2,68,47,108,14,ES_PASSWORD | ES_AUTOHSCROLL
-    GROUPBOX        "Password encoding",STATIC_pwencoding,4,68,172,38
-    CONTROL         "default UTF-8",RADIO_pwu8,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE | WS_GROUP | WS_TABSTOP,8,80,54,18
-    CONTROL         "ANSI",RADIO_pwansi,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,64,80,54,18
-    CONTROL         "OEM",RADIO_pwoem,"Button",BS_AUTORADIOBUTTON | 
-                    BS_MULTILINE,120,80,54,18
-    DEFPUSHBUTTON   "OK",IDOK,3,111,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,111,50,14
-END
+#define ZPAQ_DIALOG_ID IDD_PWDIALOG11
+#define ZPAQ_DIALOG_FONT 11
+#include "pwdialog.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_OPTIONSDLG DIALOGEX 0, 0, 466, 314
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Settings"
-FONT 8, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    PUSHBUTTON      "Info",IDC_ABOUT_ZPAQ,110,297,28,14
-    DEFPUSHBUTTON   "OK",IDOK,3,297,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,297,50,14
-    GROUPBOX        "Packing",STATIC_pack_box,4,2,150,198,BS_LEFT
-    CTEXT           "Compression method/level",STATIC_clevel,6,12,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_clevel,24,24,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Block size",STATIC_blocksize,6,42,145,9,SS_CENTERIMAGE
-    COMBOBOX        COMBO_block,24,54,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Use default size",CHECK_blockdefault,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,24,71,126,18
-    CONTROL         "Force content compare for identical files",
-                    CHECK_forceadd,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,10,96,140,18
-    CONTROL         "Don't mark files found only in the last update as deleted",
-                    CHECK_keepdeleted,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,116,140,18
-    CONTROL         "Always store full paths",
-                    CHECK_storefullpath,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,136,140,18
-    CONTROL         "Store drive letter / UNC name, when possible",
-                    CHECK_storeletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,156,140,18
-    CONTROL         "Store NTFS Alternate Data Streams",CHECK_storeads,
-                    "Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,
-                    176,140,18
-    GROUPBOX        "Threads",STATIC_threads_box,4,201,150,42
-    COMBOBOX        COMBO_threads,40,213,72,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "System CPUs: ",STATIC_cputext,6,228,145,9,
-                    SS_CENTERIMAGE
-    GROUPBOX        "Archive view",STATIC_listoptions_box,158,2,150,241
-    CONTROL         "Show all archive versions",CHECK_allversions,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,14,140,
-                    18
-    CONTROL         "Show archive version names as detailed timestamp",
-                    CHECK_versionsasdate,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,34,140,18
-    EDITTEXT        IDC_EDIT1,164,56,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Show the default archive view in extra dir",
-                    CHECK_defaultviewdir,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,74,140,18
-    EDITTEXT        IDC_EDIT2,164,96,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Include deleted files",CHECK_defaultviewdeleted,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,114,140,
-                    18
-    CONTROL         "Mask empty archive versions",CHECK_skipempty,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,134,140,
-                    18
-    CONTROL         "Mask stored drive letters / UNC names",
-                    CHECK_skipletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,154,140,18
-    CONTROL         "Show dir for customizable ""-until"" archive view",
-                    CHECK_customuntil,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,174,140,18
-    EDITTEXT        IDC_EDIT3,164,196,138,14,ES_CENTER | ES_AUTOHSCROLL
-    GROUPBOX        "Unpacking",STATIC_unpack_box,312,2,150,96
-    CONTROL         "Support full archive state extraction",
-                    CHECK_fullstateextract,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,14,140,18
-    CONTROL         "Extract and set directory timestamps if stored",
-                    CHECK_dirdates,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,34,140,18
-    CONTROL         "Extract NTFS Alternate Data Streams, when possible",
-                    CHECK_extractads,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,54,140,18
-    CONTROL         "Support content search in archives",
-                    CHECK_textsearch,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,74,140,18
-    GROUPBOX        "Misc",STATIC_misc_box,312,99,150,135
-    CONTROL         "Warn about memory requirements",CHECK_warnmemory,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,110,140,
-                    18
-    CONTROL         "Warn about pending parallel / background operations",
-                    CHECK_warnbgops,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,130,140,18
-    CONTROL         "Keep last used archive password in memory",
-                    CHECK_rememberpw,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,150,140,18
-    CONTROL         "Support archive rollback when packing",
-                    CHECK_rollbacksupport,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,170,140,18
-    CONTROL         "Canceling a pack process discards current archive update",
-                    CHECK_packdiscard,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,190,140,18
-    CONTROL         "Show block stats when packing",CHECK_blockstats,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,210,140,
-                    18
-    GROUPBOX        "Multi-part detection",STATIC_mp_box,312,235,150,42
-    CTEXT           "Minimum digits ",STATIC_mptext,314,247,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_mp,332,258,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Language",STATIC_lang_box,312,278,150,32
-    COMBOBOX        COMBO_lang,332,290,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Memory Requirements 1",STATIC_memstatus1,4,247,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Memory Requirements 2",STATIC_memstatus2,4,267,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Check ""Encrypt"" in ""Pack\r\nfiles"" to set password",
-                    STATIC_pwinfo,141,291,166,19,SS_NOTIFY | SS_SUNKEN
-END
+#define ZPAQ_DIALOG_ID IDD_OPTIONSDLG
+#define ZPAQ_DIALOG_FONT 8
+#include "optionsdlg.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_OPTIONSDLG9 DIALOGEX 0, 0, 466, 310
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Settings"
-FONT 9, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    PUSHBUTTON      "Info",IDC_ABOUT_ZPAQ,110,297,28,14
-    DEFPUSHBUTTON   "OK",IDOK,3,297,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,297,50,14
-    GROUPBOX        "Packing",STATIC_pack_box,4,2,150,198,BS_LEFT
-    CTEXT           "Compression method/level",STATIC_clevel,6,12,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_clevel,24,24,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Block size",STATIC_blocksize,6,42,145,9,SS_CENTERIMAGE
-    COMBOBOX        COMBO_block,24,54,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Use default size",CHECK_blockdefault,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,24,71,126,18
-    CONTROL         "Force content compare for identical files",
-                    CHECK_forceadd,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,10,96,140,18
-    CONTROL         "Don't mark files found only in the last update as deleted",
-                    CHECK_keepdeleted,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,116,140,18
-    CONTROL         "Always store full paths",
-                    CHECK_storefullpath,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,136,140,18
-    CONTROL         "Store drive letter / UNC name, when possible",
-                    CHECK_storeletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,156,140,18
-    CONTROL         "Store NTFS Alternate Data Streams",CHECK_storeads,
-                    "Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,
-                    176,140,18
-    GROUPBOX        "Threads",STATIC_threads_box,4,201,150,42
-    COMBOBOX        COMBO_threads,40,213,72,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "System CPUs: ",STATIC_cputext,6,228,145,9,
-                    SS_CENTERIMAGE
-    GROUPBOX        "Archive view",STATIC_listoptions_box,158,2,150,241
-    CONTROL         "Show all archive versions",CHECK_allversions,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,14,140,
-                    18
-    CONTROL         "Show archive version names as detailed timestamp",
-                    CHECK_versionsasdate,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,34,140,18
-    EDITTEXT        IDC_EDIT1,164,56,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Show the default archive view in extra dir",
-                    CHECK_defaultviewdir,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,74,140,18
-    EDITTEXT        IDC_EDIT2,164,96,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Include deleted files",CHECK_defaultviewdeleted,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,114,140,
-                    18
-    CONTROL         "Mask empty archive versions",CHECK_skipempty,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,134,140,
-                    18
-    CONTROL         "Mask stored drive letters / UNC names",
-                    CHECK_skipletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,154,140,18
-    CONTROL         "Show dir for customizable ""-until"" archive view",
-                    CHECK_customuntil,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,174,140,18
-    EDITTEXT        IDC_EDIT3,164,196,138,14,ES_CENTER | ES_AUTOHSCROLL
-    GROUPBOX        "Unpacking",STATIC_unpack_box,312,2,150,96
-    CONTROL         "Support full archive state extraction",
-                    CHECK_fullstateextract,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,14,140,18
-    CONTROL         "Extract and set directory timestamps if stored",
-                    CHECK_dirdates,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,34,140,18
-    CONTROL         "Extract NTFS Alternate Data Streams, when possible",
-                    CHECK_extractads,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,54,140,18
-    CONTROL         "Support content search in archives",
-                    CHECK_textsearch,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,74,140,18
-    GROUPBOX        "Misc",STATIC_misc_box,312,99,150,135
-    CONTROL         "Warn about memory requirements",CHECK_warnmemory,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,110,140,
-                    18
-    CONTROL         "Warn about pending parallel / background operations",
-                    CHECK_warnbgops,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,130,140,18
-    CONTROL         "Keep last used archive password in memory",
-                    CHECK_rememberpw,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,150,140,18
-    CONTROL         "Support archive rollback when packing",
-                    CHECK_rollbacksupport,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,170,140,18
-    CONTROL         "Canceling a pack process discards current archive update",
-                    CHECK_packdiscard,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,190,140,18
-    CONTROL         "Show block stats when packing",CHECK_blockstats,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,210,140,
-                    18
-    GROUPBOX        "Multi-part detection",STATIC_mp_box,312,235,150,42
-    CTEXT           "Minimum digits ",STATIC_mptext,314,247,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_mp,332,258,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Language",STATIC_lang_box,312,278,150,32
-    COMBOBOX        COMBO_lang,332,290,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Memory Requirements 1",STATIC_memstatus1,4,247,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Memory Requirements 2",STATIC_memstatus2,4,267,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Check ""Encrypt"" in ""Pack\r\nfiles"" to set password",
-                    STATIC_pwinfo,141,291,166,19,SS_NOTIFY | SS_SUNKEN
-END
+#define ZPAQ_DIALOG_ID IDD_OPTIONSDLG9
+#define ZPAQ_DIALOG_FONT 9
+#include "optionsdlg.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_OPTIONSDLG10 DIALOGEX 0, 0, 466, 310
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Settings"
-FONT 10, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    PUSHBUTTON      "Info",IDC_ABOUT_ZPAQ,110,297,28,14
-    DEFPUSHBUTTON   "OK",IDOK,3,297,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,297,50,14
-    GROUPBOX        "Packing",STATIC_pack_box,4,2,150,198,BS_LEFT
-    CTEXT           "Compression method/level",STATIC_clevel,6,12,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_clevel,24,24,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Block size",STATIC_blocksize,6,42,145,9,SS_CENTERIMAGE
-    COMBOBOX        COMBO_block,24,54,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Use default size",CHECK_blockdefault,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,24,71,126,18
-    CONTROL         "Force content compare for identical files",
-                    CHECK_forceadd,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,10,96,140,18
-    CONTROL         "Don't mark files found only in the last update as deleted",
-                    CHECK_keepdeleted,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,116,140,18
-    CONTROL         "Always store full paths",
-                    CHECK_storefullpath,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,136,140,18
-    CONTROL         "Store drive letter / UNC name, when possible",
-                    CHECK_storeletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,156,140,18
-    CONTROL         "Store NTFS Alternate Data Streams",CHECK_storeads,
-                    "Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,
-                    176,140,18
-    GROUPBOX        "Threads",STATIC_threads_box,4,201,150,42
-    COMBOBOX        COMBO_threads,40,213,72,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "System CPUs: ",STATIC_cputext,6,228,145,9,
-                    SS_CENTERIMAGE
-    GROUPBOX        "Archive view",STATIC_listoptions_box,158,2,150,241
-    CONTROL         "Show all archive versions",CHECK_allversions,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,14,140,
-                    18
-    CONTROL         "Show archive version names as detailed timestamp",
-                    CHECK_versionsasdate,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,34,140,18
-    EDITTEXT        IDC_EDIT1,164,56,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Show the default archive view in extra dir",
-                    CHECK_defaultviewdir,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,74,140,18
-    EDITTEXT        IDC_EDIT2,164,96,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Include deleted files",CHECK_defaultviewdeleted,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,114,140,
-                    18
-    CONTROL         "Mask empty archive versions",CHECK_skipempty,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,134,140,
-                    18
-    CONTROL         "Mask stored drive letters / UNC names",
-                    CHECK_skipletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,154,140,18
-    CONTROL         "Show dir for customizable ""-until"" archive view",
-                    CHECK_customuntil,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,174,140,18
-    EDITTEXT        IDC_EDIT3,164,196,138,14,ES_CENTER | ES_AUTOHSCROLL
-    GROUPBOX        "Unpacking",STATIC_unpack_box,312,2,150,96
-    CONTROL         "Support full archive state extraction",
-                    CHECK_fullstateextract,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,14,140,18
-    CONTROL         "Extract and set directory timestamps if stored",
-                    CHECK_dirdates,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,34,140,18
-    CONTROL         "Extract NTFS Alternate Data Streams, when possible",
-                    CHECK_extractads,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,54,140,18
-    CONTROL         "Support content search in archives",
-                    CHECK_textsearch,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,74,140,18
-    GROUPBOX        "Misc",STATIC_misc_box,312,99,150,135
-    CONTROL         "Warn about memory requirements",CHECK_warnmemory,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,110,140,
-                    18
-    CONTROL         "Warn about pending parallel / background operations",
-                    CHECK_warnbgops,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,130,140,18
-    CONTROL         "Keep last used archive password in memory",
-                    CHECK_rememberpw,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,150,140,18
-    CONTROL         "Support archive rollback when packing",
-                    CHECK_rollbacksupport,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,170,140,18
-    CONTROL         "Canceling a pack process discards current archive update",
-                    CHECK_packdiscard,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,190,140,18
-    CONTROL         "Show block stats when packing",CHECK_blockstats,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,210,140,
-                    18
-    GROUPBOX        "Multi-part detection",STATIC_mp_box,312,235,150,42
-    CTEXT           "Minimum digits ",STATIC_mptext,314,247,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_mp,332,258,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Language",STATIC_lang_box,312,278,150,32
-    COMBOBOX        COMBO_lang,332,290,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Memory Requirements 1",STATIC_memstatus1,4,247,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Memory Requirements 2",STATIC_memstatus2,4,267,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Check ""Encrypt"" in ""Pack\r\nfiles"" to set password",
-                    STATIC_pwinfo,141,291,166,19,SS_NOTIFY | SS_SUNKEN
-END
+#define ZPAQ_DIALOG_ID IDD_OPTIONSDLG10
+#define ZPAQ_DIALOG_FONT 10
+#include "optionsdlg.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
-IDD_OPTIONSDLG11 DIALOGEX 0, 0, 466, 310
-STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | 
-    WS_CAPTION | WS_SYSMENU
-CAPTION "ZPAQ Settings"
-FONT 11, "MS Shell Dlg", 400, 0, 0x1
-BEGIN
-    PUSHBUTTON      "Info",IDC_ABOUT_ZPAQ,110,297,28,14
-    DEFPUSHBUTTON   "OK",IDOK,3,297,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,56,297,50,14
-    GROUPBOX        "Packing",STATIC_pack_box,4,2,150,198,BS_LEFT
-    CTEXT           "Compression method/level",STATIC_clevel,6,12,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_clevel,24,24,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Block size",STATIC_blocksize,6,42,145,9,SS_CENTERIMAGE
-    COMBOBOX        COMBO_block,24,54,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Use default size",CHECK_blockdefault,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,24,71,126,18
-    CONTROL         "Force content compare for identical files",
-                    CHECK_forceadd,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,10,96,140,18
-    CONTROL         "Don't mark files found only in the last update as deleted",
-                    CHECK_keepdeleted,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,116,140,18
-    CONTROL         "Always store full paths",
-                    CHECK_storefullpath,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,136,140,18
-    CONTROL         "Store drive letter / UNC name, when possible",
-                    CHECK_storeletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,10,156,140,18
-    CONTROL         "Store NTFS Alternate Data Streams",CHECK_storeads,
-                    "Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,
-                    176,140,18
-    GROUPBOX        "Threads",STATIC_threads_box,4,201,150,42
-    COMBOBOX        COMBO_threads,40,213,72,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "System CPUs: ",STATIC_cputext,6,228,145,9,
-                    SS_CENTERIMAGE
-    GROUPBOX        "Archive view",STATIC_listoptions_box,158,2,150,241
-    CONTROL         "Show all archive versions",CHECK_allversions,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,14,140,
-                    18
-    CONTROL         "Show archive version names as detailed timestamp",
-                    CHECK_versionsasdate,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,34,140,18
-    EDITTEXT        IDC_EDIT1,164,56,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Show the default archive view in extra dir",
-                    CHECK_defaultviewdir,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,74,140,18
-    EDITTEXT        IDC_EDIT2,164,96,138,14,ES_CENTER | ES_AUTOHSCROLL
-    CONTROL         "Include deleted files",CHECK_defaultviewdeleted,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,114,140,
-                    18
-    CONTROL         "Mask empty archive versions",CHECK_skipempty,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,164,134,140,
-                    18
-    CONTROL         "Mask stored drive letters / UNC names",
-                    CHECK_skipletters,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,154,140,18
-    CONTROL         "Show dir for customizable ""-until"" archive view",
-                    CHECK_customuntil,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,164,174,140,18
-    EDITTEXT        IDC_EDIT3,164,196,138,14,ES_CENTER | ES_AUTOHSCROLL
-    GROUPBOX        "Unpacking",STATIC_unpack_box,312,2,150,96
-    CONTROL         "Support full archive state extraction",
-                    CHECK_fullstateextract,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,14,140,18
-    CONTROL         "Extract and set directory timestamps if stored",
-                    CHECK_dirdates,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,34,140,18
-    CONTROL         "Extract NTFS Alternate Data Streams, when possible",
-                    CHECK_extractads,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,54,140,18
-    CONTROL         "Support content search in archives",
-                    CHECK_textsearch,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,74,140,18
-    GROUPBOX        "Misc",STATIC_misc_box,312,99,150,135
-    CONTROL         "Warn about memory requirements",CHECK_warnmemory,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,110,140,
-                    18
-    CONTROL         "Warn about pending parallel / background operations",
-                    CHECK_warnbgops,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,130,140,18
-    CONTROL         "Keep last used archive password in memory",
-                    CHECK_rememberpw,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | 
-                    WS_TABSTOP,318,150,140,18
-    CONTROL         "Support archive rollback when packing",
-                    CHECK_rollbacksupport,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,170,140,18
-    CONTROL         "Canceling a pack process discards current archive update",
-                    CHECK_packdiscard,"Button",BS_AUTOCHECKBOX | 
-                    BS_MULTILINE | WS_TABSTOP,318,190,140,18
-    CONTROL         "Show block stats when packing",CHECK_blockstats,"Button",
-                    BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,318,210,140,
-                    18
-    GROUPBOX        "Multi-part detection",STATIC_mp_box,312,235,150,42
-    CTEXT           "Minimum digits ",STATIC_mptext,314,247,145,9,
-                    SS_CENTERIMAGE
-    COMBOBOX        COMBO_mp,332,258,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Language",STATIC_lang_box,312,278,150,32
-    COMBOBOX        COMBO_lang,332,290,108,200,CBS_DROPDOWNLIST | 
-                    CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CTEXT           "Memory Requirements 1",STATIC_memstatus1,4,247,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Memory Requirements 2",STATIC_memstatus2,4,267,302,18,
-                    SS_NOTIFY | SS_CENTERIMAGE | SS_ENDELLIPSIS | WS_BORDER,
-                    WS_EX_DLGMODALFRAME
-    CTEXT           "Check ""Encrypt"" in ""Pack\r\nfiles"" to set password",
-                    STATIC_pwinfo,141,291,166,19,SS_NOTIFY | SS_SUNKEN
-END
+#define ZPAQ_DIALOG_ID IDD_OPTIONSDLG11
+#define ZPAQ_DIALOG_FONT 11
+#include "optionsdlg.rcinc"
+#undef ZPAQ_DIALOG_FONT
+#undef ZPAQ_DIALOG_ID
 
 
 /////////////////////////////////////////////////////////////////////////////

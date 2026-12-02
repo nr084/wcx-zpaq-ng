@@ -1,15 +1,31 @@
-﻿param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [switch]$Unicode)
+param([Parameter(Mandatory)][string]$Plugin, [Parameter(Mandatory)][string]$Cli, [string]$SaveArchive, [string]$ReadArchive, [ValidateRange(0,5)][int]$Level=1, [switch]$Mirror, [switch]$Benchmark, [switch]$Unicode, [switch]$CancelAppend, [switch]$Extended, [switch]$LargeFile, [ValidateSet('Legacy','Unicode','Portable')][string]$ProfileFormat, [switch]$ProfileChild, [switch]$TestPlatform)
 $ErrorActionPreference = 'Stop'
 $Plugin = (Resolve-Path $Plugin).Path
 $Cli = (Resolve-Path $Cli).Path
 if ($SaveArchive) { $SaveArchive = [IO.Path]::GetFullPath($SaveArchive) }
 if ($ReadArchive) { $ReadArchive = (Resolve-Path $ReadArchive).Path }
 $work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ("zpaq-test-" + [guid]::NewGuid()))
-$names = @('empty.bin','repeat.txt','данные.bin')
+if ($ProfileFormat -and !$ProfileChild) {
+    $location = New-Item -ItemType Directory (Join-Path $work '??-??')
+    try {
+        Copy-Item $Plugin $location
+        Copy-Item "$PSScriptRoot/../package/zpaq.lng" $location
+        $copy = Join-Path $location (Split-Path $Plugin -Leaf)
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath $copy $Cli -ProfileFormat $ProfileFormat -ProfileChild
+        if ($LASTEXITCODE) {throw 'Isolated profile test failed'}
+    } finally {
+        if ($work.Parent.FullName -eq ([IO.Path]::GetTempPath()).TrimEnd('\') -and $work.Name -match '^zpaq-test-[0-9a-f-]{36}$') {
+            Remove-Item -LiteralPath $work.FullName -Recurse -Force
+        }
+    }
+    return
+}
+$location = (Get-Item $Plugin).Directory
+$names = @('empty.bin','repeat.txt','??????.bin')
 Add-Type -TypeDefinition (@"
 using System;
 using System.Runtime.InteropServices;
-public static class Wcx {
+public static partial class Wcx {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     public struct OpenData {
         public string archive;
@@ -23,7 +39,14 @@ public static class Wcx {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string ini;
     }
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern void PackSetDefaultParams(ref Defaults data);
+    [DllImport(@"$Plugin", ExactSpelling=true)] public static extern void ConfigurePacker(IntPtr parent,IntPtr module);
     public delegate int Progress(IntPtr name, int size);
+    public static int cancelAfterPercent;
+    public static bool canceled;
+    public static Progress cancel = delegate(IntPtr name, int percent) {
+        if (percent < 0 && -percent >= cancelAfterPercent) canceled = true;
+        return canceled ? 0 : 1;
+    };
     public static Progress progress = delegate { return 1; };
     [DllImport(@"$Plugin", ExactSpelling=true)] public static extern void SetProcessDataProcW(IntPtr archive, Progress callback);
     [DllImport(@"$Plugin", ExactSpelling=true, CharSet=CharSet.Unicode)] public static extern int PackFilesW(string archive, string sub, string src, string files, int flags);
@@ -34,12 +57,13 @@ public static class Wcx {
     [DllImport("kernel32",CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string path);
     [DllImport("kernel32", ExactSpelling=true, CharSet=CharSet.Ansi)] public static extern IntPtr GetProcAddress(IntPtr dll, string name);
 }
+$(Get-Content "$PSScriptRoot/scenario-api.cs" -Raw)
 "@)
 $module = [Wcx]::LoadLibraryW($Plugin)
 foreach ($export in (Get-Content "$PSScriptRoot/../src/wcx_zpaq.def" | Select-Object -Skip 1)) {
     if ($export.Trim() -and [Wcx]::GetProcAddress($module,$export.Trim()) -eq [IntPtr]::Zero) { throw "Missing export $export" }
 }
-function Extract-Wcx($archive, $output) {
+function Extract-Wcx($archive, $output, $callback = [Wcx]::progress) {
     $data = New-Object Wcx+OpenData
     $data.archive = $archive
     $data.mode = 1
@@ -47,7 +71,7 @@ function Extract-Wcx($archive, $output) {
     if ($handle -eq [IntPtr]::Zero) { throw "Open failed $($data.result)" }
     $header = [Runtime.InteropServices.Marshal]::AllocHGlobal(8192)
     try {
-        [Wcx]::SetProcessDataProcW($handle,[Wcx]::progress)
+        [Wcx]::SetProcessDataProcW($handle,$callback)
         while (($code = [Wcx]::ReadHeaderExW($handle,$header)) -eq 0) {
             $name = [Runtime.InteropServices.Marshal]::PtrToStringUni([IntPtr]::Add($header,2048))
             if ([Array]::IndexOf([string[]]$names,$name) -lt 0) { throw "Unexpected entry $name" }
@@ -65,6 +89,8 @@ Push-Location $work
 try {
     $ini = Join-Path $work 'test.ini'
     $settings = @('[ZPAQ]', "CompressionLevel=$Level", 'Threads=1', 'MemoryWarning=0')
+    if ($CancelAppend) { $settings += 'DiscardPackAbort=1','BlockSize=0' }
+    if ($Extended) { $settings += 'StoreAds=1','ExtractAds=1','MultiPartDigits=2','BackgroundOpWarning=0' }
     if ($Mirror) { $settings += 'KeepDeletedFiles=0' }
     $settings | Set-Content $ini -Encoding ASCII
     $defaults = New-Object Wcx+Defaults
@@ -72,7 +98,33 @@ try {
     $defaults.high = 2
     $defaults.low = 21
     $defaults.ini = $ini
+    if ($ProfileFormat) {
+        $profilePath = Join-Path $location 'zpaq.ini'
+        $expected = '???????-??'
+        $updated = '??????-??'
+        $prefix = "[Foreign]`r`nUntouched=84`r`n[ZPAQ]`r`nLanguage=Russian`r`nShowAllVersions=1`r`nShowArchiveDefaultView=1`r`nDefaultViewDirName="
+        switch ($ProfileFormat) {
+            Legacy {
+                $bytes = [Text.Encoding]::ASCII.GetBytes($prefix) + [byte[]](239,187,191) + [Text.Encoding]::UTF8.GetBytes($expected)
+                [IO.File]::WriteAllBytes($profilePath,$bytes)
+            }
+            Unicode { [IO.File]::WriteAllText($profilePath,$prefix+$expected,[Text.Encoding]::Unicode) }
+            Portable {
+                $encoded = 'zpaq-u16:' + (($expected.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '')
+                [IO.File]::WriteAllText($profilePath,$prefix+$encoded,[Text.Encoding]::ASCII)
+            }
+        }
+    }
     [Wcx]::PackSetDefaultParams([ref]$defaults)
+    if ($ProfileFormat) {
+        [Wcx]::CheckDialogLayouts($module)
+        [Wcx]::CheckProfile($module,$expected,$updated)
+        $saved = [IO.File]::ReadAllText($profilePath)
+        $encoded = 'zpaq-u16:' + (($updated.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join '')
+        if (!$saved.Contains($encoded) -or !$saved.Contains('Untouched=84')) {throw 'INI write or unrelated setting mismatch'}
+        Write-Output "PASS $ProfileFormat profile, 24 scaled dialog layouts"
+        return
+    }
     $null = New-Item -ItemType Directory via-cli,via-wcx
     [IO.File]::WriteAllBytes((Join-Path $work $names[0]),[byte[]]@())
     [IO.File]::WriteAllText((Join-Path $work $names[1]),('ZPAQ' * 65536))
@@ -80,7 +132,7 @@ try {
     (New-Object Random 84).NextBytes($random)
     [IO.File]::WriteAllBytes((Join-Path $work $names[2]),$random)
     if ($Unicode) {
-        $more = @('東京-資料.txt','مرحبا.txt','ё-é.txt',("e" + [char]0x0301 + '.txt'),'🔭-𠀋.bin')
+        $more = @('??-??.txt','?????.txt','?-�.txt',("e" + [char]0x0301 + '.txt'),'??-??.bin')
         foreach ($name in $more) {
             [IO.File]::WriteAllText((Join-Path $work $name),$name)
         }
@@ -107,6 +159,45 @@ try {
     $result = [Wcx]::PackFilesW($packed,$null,$work.FullName,(($names -join [char]0) + [char]0 + [char]0),2)
     $packMs = $clock.Elapsed.TotalMilliseconds
     if ($result) { throw "Pack failed $result" }
+    if ($TestPlatform) { . "$PSScriptRoot/platform-checks.ps1"; return }
+    if ($Extended -or $LargeFile) { . "$PSScriptRoot/extended.ps1"; return }
+    if ($CancelAppend) {
+        $largeName = 'unfinished.bin'
+        $large = [IO.File]::Create((Join-Path $work $largeName))
+        try {
+            $rng = New-Object Random 411
+            $chunk = New-Object byte[] 1048576
+            for ($n=0; $n -lt 64; $n++) {
+                $rng.NextBytes($chunk)
+                $large.Write($chunk,0,$chunk.Length)
+            }
+        } finally { $large.Dispose() }
+        foreach ($threshold in 5,60) {
+            $copy = Join-Path $work "cancel-$threshold.zpaq"
+            Copy-Item $packed $copy
+            [Wcx]::cancelAfterPercent = $threshold
+            [Wcx]::canceled = $false
+            [Wcx]::SetProcessDataProcW([IntPtr](-1),[Wcx]::cancel)
+            $result = [Wcx]::PackFilesW($copy,$null,$work.FullName,($largeName + [char]0 + [char]0),2)
+            if ($result -ne 21 -or ![Wcx]::canceled) { throw "Cancel at $threshold percent returned $result" }
+            $out = New-Item -ItemType Directory "restored-$threshold"
+            & $Cli x $copy -to $out.FullName -threads 1
+            if ($LASTEXITCODE) { throw 'CLI could not recover previous snapshot' }
+            if ((Get-ChildItem $out -File).Count -ne $names.Count) { throw 'Partial file appeared in latest snapshot' }
+            foreach ($name in $names) {
+                if ((Get-FileHash (Join-Path $out $name)).Hash -ne (Get-FileHash $name).Hash) { throw "Recovery mismatch $name" }
+            }
+            [Wcx]::SetProcessDataProcW([IntPtr](-1),[Wcx]::progress)
+            $retryName = 'after-cancel.txt'
+            [IO.File]::WriteAllText((Join-Path $work $retryName),'retry')
+            $result = [Wcx]::PackFilesW($copy,$null,$work.FullName,($retryName + [char]0 + [char]0),2)
+            if ($result) { throw "Retry failed $result" }
+            & $Cli x $copy -to "retry-$threshold" -threads 1
+            if ($LASTEXITCODE -or (Get-FileHash "retry-$threshold/$retryName").Hash -ne (Get-FileHash $retryName).Hash) { throw 'Retry content mismatch' }
+        }
+        Write-Output "PASS $Plugin (cancel at 5% and 60%, recover and append again)"
+        return
+    }
     if ($SaveArchive) { Copy-Item -LiteralPath $packed -Destination $SaveArchive }
     & $Cli x $packed -to via-cli -threads 1
     if ($LASTEXITCODE) { throw 'CLI extraction failed' }
@@ -136,7 +227,7 @@ try {
     $timestamp = [IO.File]::GetLastWriteTimeUtc($changed)
     [IO.File]::AppendAllText($changed, ' revision 2')
     [IO.File]::SetLastWriteTimeUtc($changed, $timestamp.AddSeconds(10))
-    $added = 'копия с пробелами.bin'
+    $added = '????? ? ?????????.bin'
     Copy-Item $names[2] $added
     # Append to the WCX-created archive with the original CLI and extract with WCX.
     & $Cli a $packed $added -method $Level -threads 1
@@ -165,7 +256,7 @@ try {
         if ((Get-FileHash "original/$name").Hash -ne (Get-FileHash "via-cli/$name").Hash) { throw "First snapshot mismatch $name" }
     }
     if ($Unicode) {
-        $names = @('🌌.txt')
+        $names = @('??.txt')
         $out = New-Item -ItemType Directory utf8
         Extract-Wcx "$PSScriptRoot/fixtures/utf8.zpaq" $out.FullName
         if ([IO.File]::ReadAllText((Join-Path $out $names[0])) -cne 'ZPAQ UTF-8') { throw 'Four-byte UTF-8 fixture mismatch' }
@@ -178,8 +269,3 @@ try {
         Remove-Item -LiteralPath $work.FullName -Recurse -Force
     }
 }
-
-
-
-
-
