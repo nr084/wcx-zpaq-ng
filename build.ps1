@@ -32,7 +32,7 @@ try {
         throw 'Cannot verify the latest stable LLVM release'
     }
     $version = $Matches[1]
-    $tools = (New-Item -ItemType Directory -Force build/.tools).FullName
+    $tools = (New-Item -ItemType Directory -Force .build/.tools).FullName
     $distribution = "clang+llvm-$version-x86_64-pc-windows-msvc"
     $clang = Join-Path $tools "$distribution/bin/clang++.exe"
     Install-ReleaseAsset ($llvm.assets | Where-Object name -eq "$distribution.tar.zst") $tools $clang
@@ -48,7 +48,7 @@ try {
     $windres = Join-Path $sdk 'bin/llvm-windres.exe'
     Install-ReleaseAsset ($mingw.assets | Where-Object name -eq "$sdkName.zip") $tools $windres
     $optimization = if ($BenchmarkOptimization) { $BenchmarkOptimization } else { 'O2' }
-    $output = if ($TestPlatform) { "build/test-platform" } elseif ($BenchmarkOptimization) { "build/bench-$optimization" } else { 'build' }
+    $output = if ($TestPlatform) { ".build/test-platform" } elseif ($BenchmarkOptimization) { ".build/bench-$optimization" } else { '.build' }
     New-Item -ItemType Directory -Force $output | Out-Null
     Write-Host "Clang $version (-$optimization), Windows UCRT SDK $($mingw.tag_name)"
     $testFlags = @()
@@ -66,7 +66,7 @@ try {
     }
     if ($BenchmarkOptimization -or $TestPlatform) { return }
     New-Item -ItemType Directory -Force dist | Out-Null
-    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,build/zpaq.wcx,build/zpaq.wcx64,package/NOTICE.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00-beta.3.zip -Force
+    Compress-Archive -Path package/pluginst.inf,package/zpaq.lng,.build/zpaq.wcx,.build/zpaq.wcx64,package/NOTICE.txt,LICENSE -DestinationPath dist/ZPAQ-ng-2.00-beta.3-r1.zip -Force
 } finally {
     Pop-Location
 }

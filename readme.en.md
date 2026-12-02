@@ -6,7 +6,7 @@ A Total Commander packer plugin. Browse ZPAQ archives as directories, append cha
 
 ## Download and install
 
-1. Download [ZPAQ-ng-2.00-beta.3.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.3/ZPAQ-ng-2.00-beta.3.zip). The ZIP includes both x86 and x64 plugins.
+1. Download [ZPAQ-ng-2.00-beta.3-r1.zip](https://github.com/nr084/wcx-zpaq-ng/releases/download/v2.00-beta.3-r1/ZPAQ-ng-2.00-beta.3-r1.zip). The ZIP includes both x86 and x64 plugins.
 2. In either Total Commander panel, browse to your downloads folder, select the ZIP and press **Enter**.
 3. Confirm installation. When upgrading, select the directory containing your existing ZPAQ plugin.
 4. To check the installation, select a `.zpaq` file in a panel and press **Enter**. Its contents will open in that panel.
