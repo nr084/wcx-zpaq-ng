@@ -1,0 +1,9 @@
+[plugininstall]
+description=ZPAQ-ng packer plug-in for Total Commander
+descriptiondeu=ZPAQ packer-plug-in für Total Commander
+descriptiondan=ZPAQ pakke-plugin for Total Commander
+type=wcx
+file=zpaq.wcx
+defaultdir=zpaq
+defaultextension=zpaq
+version=2.00 beta

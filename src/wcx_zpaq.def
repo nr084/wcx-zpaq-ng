@@ -1,0 +1,20 @@
+EXPORTS
+	CloseArchive
+	ConfigurePacker
+	GetBackgroundFlags
+	GetPackerCaps
+	OpenArchive
+	OpenArchiveW
+	PackFiles
+	PackFilesW
+	PackSetDefaultParams
+	ProcessFile
+	ProcessFileW
+	ReadHeader
+	ReadHeaderEx
+	ReadHeaderExW
+	SetChangeVolProc
+	SetChangeVolProcW
+	SetProcessDataProc
+	SetProcessDataProcW
+

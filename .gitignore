@@ -1,0 +1,7 @@
+*.[mM][dD]
+!/readme.md
+/build/
+/old/
+/package/*.wcx*
+!/readme.en.md
+/dist/
