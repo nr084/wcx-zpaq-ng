@@ -2,7 +2,7 @@
 
 [Русский](readme.md) · English
 
-A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. **2.00** builds on WCX ZPAQ 1.5.5 and the ZPAQ 7.07 engine. Compatibility with the existing ZPAQ archive format is a project requirement.
+A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. The classic engine in **2.10**, currently in development, is based on libzpaq **7.15**. The published **2.00** release inherited libzpaq 7.06f from WCX ZPAQ 1.5.5. Compatibility with the existing ZPAQ archive format is a project requirement.
 
 ## Download and install
 
