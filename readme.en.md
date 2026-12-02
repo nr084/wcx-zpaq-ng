@@ -65,4 +65,6 @@ Total Commander can pack and unpack in the background. Operations on different a
 
 © 2026-12-02 nr084. Original WCX plugin © 2015–2017 Michael Loster (milo1012). ZPAQ by Matt Mahoney.
 
+zpaqfranz encoder © 2022–2025 Franco Corbelli. [MIT license](https://github.com/fcorbelli/zpaqfranz/blob/66.1/LICENSE).
+
 ZPAQ-ng is freeware. Contributions by nr084 are available under the [MIT license](LICENSE). See [NOTICE](package/NOTICE.txt) for the original components.

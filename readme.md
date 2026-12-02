@@ -65,4 +65,6 @@ Total Commander может выполнять упаковку и распако
 
 © 2026-12-02 nr084. Исходный WCX-плагин © 2015–2017 Michael Loster (milo1012). Автор ZPAQ — Matt Mahoney.
 
+Кодировщик zpaqfranz © 2022–2025 Franco Corbelli. [Лицензия MIT](https://github.com/fcorbelli/zpaqfranz/blob/66.1/LICENSE).
+
 ZPAQ-ng распространяется бесплатно. Изменения nr084 доступны по [лицензии MIT](LICENSE). Условия исходных компонентов приведены в [NOTICE](package/NOTICE.txt).
