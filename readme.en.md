@@ -1,6 +1,6 @@
 # ZPAQ-ng — a modern ZPAQ packer plugin for Total Commander (x86 and x64)
 
-[Русский](readme.md) · English
+[Русский](readme.md) · English · [Project website](https://nr084.github.io/wcx-zpaq-ng/en.html)
 
 A Total Commander packer plugin. Browse ZPAQ archives as directories, append changes and recover files from earlier snapshots. The classic engine in **2.12** is based on libzpaq **7.15**. The previous **2.00** release inherited libzpaq 7.06f from WCX ZPAQ 1.5.5. Compatibility with the existing ZPAQ archive format is a project requirement.
 
