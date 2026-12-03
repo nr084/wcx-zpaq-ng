@@ -238,7 +238,7 @@ public static partial class Wcx {
             Console.WriteLine("PASS settings and About Per-Monitor V2, actual DPI="+monitorDpi+", host restored");
         } finally {SetThreadDpiAwarenessContext(previous);}
         if(metadata==null || !System.Text.RegularExpressions.Regex.IsMatch(metadata,@"^Clang \d+\.\d+\.\d+ +/ +\d{4}-\d{2}-\d{2} UTC +/ +"+(IntPtr.Size==8?"x64":"x86")+"$") ||
-           homepage!="GitHub" || heading!="ZPAQ-ng" || version!="2.12")
+           homepage!="ZPAQ-ng Web" || heading!="ZPAQ-ng" || version!="2.13")
             throw new Exception("About dialog metadata mismatch: "+metadata);
     }
     public static void CheckProfile(IntPtr module,string expected,string updated,string[] captions) {

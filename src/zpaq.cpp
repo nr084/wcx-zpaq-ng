@@ -1,7 +1,7 @@
 /*
 
 ZPAQ Total Commander plug-in
-ZPAQ-ng 2.12 - 2026-12-02
+ZPAQ-ng 2.13 - 2026-12-03
 
 */
 
@@ -5370,7 +5370,7 @@ int Jidac::list(tHeaderDataExW* thw) {
 						versioning_map[s] = p;
 					else {
 						if(!p->second.date) {
-							if(!wdat->ALL_VERSIONS_CDIR_DELETED)
+							if(!wdat->ALL_VERSIONS_CDIR_DELETED && it != versioning_map.end())
 								versioning_map.erase(it);
 						}
 						else
@@ -6236,7 +6236,7 @@ INT_PTR CALLBACK AboutDialogProc(HWND window, UINT message, WPARAM command, LPAR
     if (message == WM_NCDESTROY) DeleteObject(reinterpret_cast<HFONT>(GetWindowLongPtrW(window, GWLP_USERDATA)));
     if (message == WM_COMMAND) {
         if (LOWORD(command) == IDC_HOMEPAGE) {
-            ShellExecuteW(window,L"open",L"https://github.com/nr084/wcx-zpaq-ng",nullptr,nullptr,SW_SHOWNORMAL);
+            ShellExecuteW(window,L"open",L"https://nr084.github.io/wcx-zpaq-ng/",nullptr,nullptr,SW_SHOWNORMAL);
             return TRUE;
         }
         if (LOWORD(command)==IDOK || LOWORD(command)==IDCANCEL) { EndDialog(window,0); return TRUE; }
