@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>ZPAQ-ng</title>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#20594e"/>
+  <rect x="12" y="12" width="40" height="12" rx="4" fill="#f3f8ed"/>
+  <rect x="12" y="27" width="40" height="11" rx="3" fill="#cee5d7"/>
+  <rect x="12" y="41" width="40" height="11" rx="3" fill="#a6cdb9"/>
+  <path d="M37 12h8v32l-4-3-4 3z" fill="#397164"/>
+  <rect x="35" y="29" width="12" height="9" rx="3" fill="#f9d79a"/>
+  <path d="M39 33.5h4" stroke="#20594e" stroke-width="2" stroke-linecap="round"/>
+</svg>
